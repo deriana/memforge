@@ -1,0 +1,16 @@
+# Security policy
+
+MemForge has not been released yet, so there are no supported versions.
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a vulnerability. Use GitHub's private
+vulnerability reporting, under *Security → Report a vulnerability* in this
+repository.
+
+Relevant reports include memory unsafety, malformed input from an inspected
+process that crashes or misleads MemForge, and any way to make MemForge modify
+a process or gain access that the operating system would have denied.
+
+The [security model](docs/security-model.md) describes what MemForge does and
+does not protect against.

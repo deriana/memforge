@@ -1,0 +1,12 @@
+# Changelog
+
+This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+the project uses [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+### Added
+
+- `memforge-core` with the domain model: checked addresses and ranges, process
+  identity that survives pid reuse, memory regions and filters, platform
+  capabilities, shared errors and the backend contract.

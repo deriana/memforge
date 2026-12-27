@@ -1,0 +1,49 @@
+# Contributing
+
+## Before you commit
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+CI runs the same checks.
+
+## Commits
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+
+```text
+<type>(<scope>): <summary in the imperative, lower case, no full stop>
+
+<why the change is needed, if the summary does not already say it>
+```
+
+- Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
+- The scope is the crate without its prefix, such as `core` or `cli`.
+- One logical change per commit. Every commit on `main` builds and passes its
+  tests, so `git bisect` stays useful.
+
+## Branches
+
+- `main` is the only long-lived branch.
+- Larger work happens on `feat/<topic>` or `fix/<topic>` and is rebased onto
+  `main` before it is merged.
+- `wip/<topic>` holds unfinished experiments and is never merged as it is.
+
+## Code
+
+- `memforge-core` contains no OS code and forbids `unsafe`.
+- Every `unsafe` block needs a `SAFETY:` comment that explains why it is sound.
+- Treat everything read from another process as untrusted input.
+- Never log memory contents.
+- Before adding a dependency, check its maintenance, license and supported
+  platforms, and say in the commit why it is needed.
+
+## Definition of done
+
+A feature needs an implementation, tests, error handling, documentation and an
+entry in the [changelog](CHANGELOG.md). A platform counts as supported only
+once its backend has passed its tests on that platform. Compiling is not
+enough.
