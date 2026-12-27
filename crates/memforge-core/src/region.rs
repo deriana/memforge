@@ -1,0 +1,265 @@
+//! Memory regions and filtering.
+
+use std::fmt;
+
+use crate::address::AddressRange;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct MemoryPermissions {
+    pub read: bool,
+    pub write: bool,
+    pub execute: bool,
+}
+
+impl MemoryPermissions {
+    pub const NONE: Self = Self::new(false, false, false);
+    pub const READ: Self = Self::new(true, false, false);
+    pub const READ_WRITE: Self = Self::new(true, true, false);
+    pub const READ_EXECUTE: Self = Self::new(true, false, true);
+
+    pub const fn new(read: bool, write: bool, execute: bool) -> Self {
+        Self {
+            read,
+            write,
+            execute,
+        }
+    }
+}
+
+/// Formats as `rwx`, with `-` for a missing permission.
+impl fmt::Display for MemoryPermissions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let flag = |set, name| if set { name } else { '-' };
+        let text: String = [
+            flag(self.read, 'r'),
+            flag(self.write, 'w'),
+            flag(self.execute, 'x'),
+        ]
+        .iter()
+        .collect();
+        f.pad(&text)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MemoryState {
+    Committed,
+    /// Address space is set aside but has no storage behind it.
+    Reserved,
+}
+
+impl fmt::Display for MemoryState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Committed => "committed",
+            Self::Reserved => "reserved",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MemoryType {
+    /// Memory without a file behind it, such as heaps and stacks.
+    Anonymous,
+    /// A mapped file or shared memory section.
+    Mapped,
+    /// Part of a loaded executable or library.
+    Image,
+    Unknown,
+}
+
+impl fmt::Display for MemoryType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Anonymous => "anonymous",
+            Self::Mapped => "mapped",
+            Self::Image => "image",
+            Self::Unknown => "unknown",
+        })
+    }
+}
+
+/// A contiguous mapping in the target process.
+///
+/// This is an observation, not a guarantee: the target may change or remove
+/// the mapping at any moment after it was listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryRegion {
+    pub range: AddressRange,
+    pub state: MemoryState,
+    pub memory_type: MemoryType,
+    pub permissions: MemoryPermissions,
+    /// `None` when the platform does not say.
+    pub shared: Option<bool>,
+    /// Touching the region raises a fault in the target, as with guard pages
+    /// on Windows.
+    pub guarded: bool,
+    /// File or module behind the mapping.
+    pub backing: Option<String>,
+    /// Name the OS gives to a mapping without a file, such as `[heap]`.
+    pub label: Option<String>,
+}
+
+impl MemoryRegion {
+    /// A committed region about which nothing else is known.
+    pub fn new(range: AddressRange, permissions: MemoryPermissions) -> Self {
+        Self {
+            range,
+            state: MemoryState::Committed,
+            memory_type: MemoryType::Unknown,
+            permissions,
+            shared: None,
+            guarded: false,
+            backing: None,
+            label: None,
+        }
+    }
+
+    /// Whether a read is worth attempting. It can still fail.
+    pub fn is_readable(&self) -> bool {
+        self.state == MemoryState::Committed && self.permissions.read && !self.guarded
+    }
+
+    /// The most specific name available for display.
+    pub fn name(&self) -> Option<&str> {
+        self.backing.as_deref().or(self.label.as_deref())
+    }
+}
+
+/// Selects regions. Every condition that is set has to hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegionFilter {
+    pub readable: bool,
+    pub writable: bool,
+    pub executable: bool,
+    /// Only mappings known not to be shared.
+    pub private: bool,
+    /// Only mappings backed by a file or module.
+    pub module: bool,
+    /// Case-insensitive substring of the region's name.
+    pub name: Option<String>,
+}
+
+impl RegionFilter {
+    pub fn matches(&self, region: &MemoryRegion) -> bool {
+        (!self.readable || region.permissions.read)
+            && (!self.writable || region.permissions.write)
+            && (!self.executable || region.permissions.execute)
+            && (!self.private || region.shared == Some(false))
+            && (!self.module || region.backing.is_some())
+            && self.name.as_deref().is_none_or(|needle| {
+                region
+                    .name()
+                    .is_some_and(|name| name.to_lowercase().contains(&needle.to_lowercase()))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::MemoryAddress;
+
+    fn region(start: u64, permissions: MemoryPermissions) -> MemoryRegion {
+        let range = AddressRange::new(MemoryAddress::new(start), 0x1000).unwrap();
+        MemoryRegion::new(range, permissions)
+    }
+
+    fn module() -> MemoryRegion {
+        MemoryRegion {
+            memory_type: MemoryType::Image,
+            shared: Some(false),
+            backing: Some("/usr/lib/libC.so".into()),
+            ..region(0x1000, MemoryPermissions::READ_EXECUTE)
+        }
+    }
+
+    fn heap() -> MemoryRegion {
+        MemoryRegion {
+            memory_type: MemoryType::Anonymous,
+            shared: Some(false),
+            label: Some("[heap]".into()),
+            ..region(0x8000, MemoryPermissions::READ_WRITE)
+        }
+    }
+
+    #[test]
+    fn empty_filter_matches_everything() {
+        assert!(RegionFilter::default().matches(&module()));
+        assert!(RegionFilter::default().matches(&region(0, MemoryPermissions::NONE)));
+    }
+
+    #[test]
+    fn permission_filters_combine() {
+        let read_write = RegionFilter {
+            readable: true,
+            writable: true,
+            ..Default::default()
+        };
+        assert!(read_write.matches(&heap()));
+        assert!(!read_write.matches(&module()));
+
+        let executable = RegionFilter {
+            executable: true,
+            ..Default::default()
+        };
+        assert!(executable.matches(&module()));
+        assert!(!executable.matches(&heap()));
+    }
+
+    #[test]
+    fn module_and_name_filters() {
+        let modules = RegionFilter {
+            module: true,
+            ..Default::default()
+        };
+        assert!(modules.matches(&module()));
+        assert!(!modules.matches(&heap()));
+
+        let named = |name: &str| RegionFilter {
+            name: Some(name.into()),
+            ..Default::default()
+        };
+        assert!(named("LIBC").matches(&module()));
+        assert!(named("heap").matches(&heap()));
+        assert!(!named("").matches(&region(0, MemoryPermissions::READ)));
+    }
+
+    #[test]
+    fn private_filter_needs_positive_knowledge() {
+        let filter = RegionFilter {
+            private: true,
+            ..Default::default()
+        };
+        assert!(filter.matches(&heap()));
+        for shared in [None, Some(true)] {
+            assert!(!filter.matches(&MemoryRegion { shared, ..heap() }));
+        }
+    }
+
+    #[test]
+    fn guarded_reserved_and_protected_regions_are_not_readable() {
+        assert!(heap().is_readable());
+        assert!(
+            !MemoryRegion {
+                guarded: true,
+                ..heap()
+            }
+            .is_readable()
+        );
+        assert!(
+            !MemoryRegion {
+                state: MemoryState::Reserved,
+                ..heap()
+            }
+            .is_readable()
+        );
+        assert!(!region(0, MemoryPermissions::NONE).is_readable());
+    }
+
+    #[test]
+    fn permissions_format_like_ls() {
+        assert_eq!(MemoryPermissions::READ_EXECUTE.to_string(), "r-x");
+        assert_eq!(format!("{:>5}", MemoryPermissions::NONE), "  ---");
+    }
+}
