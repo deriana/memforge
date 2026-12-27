@@ -8,12 +8,14 @@
 mod address;
 mod capability;
 mod error;
+mod platform;
 mod process;
 mod region;
 
 pub use address::{AddressRange, MemoryAddress, PointerWidth};
 pub use capability::{Capability, PlatformCapabilities, Support};
 pub use error::{Error, Result};
+pub use platform::{Platform, ProcessMemory};
 pub use process::{
     IdentityMatch, ProcessArchitecture, ProcessFilter, ProcessId, ProcessIdentity, ProcessInfo,
 };
