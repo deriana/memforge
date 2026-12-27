@@ -1,6 +1,10 @@
-//! Platform-agnostic memory inspection engine.
+//! Platform-agnostic domain model of MemForge.
 //!
-//! This crate knows nothing about any operating system. It defines the traits
-//! a platform backend implements and builds everything else on top of them.
+//! This crate knows nothing about any operating system. It defines processes,
+//! addresses, regions and capabilities, and the traits a backend implements.
 
 #![forbid(unsafe_code)]
+
+mod capability;
+
+pub use capability::{Capability, PlatformCapabilities, Support};
