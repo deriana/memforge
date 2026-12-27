@@ -1,0 +1,11 @@
+# Store and check out text as LF on every platform
+* text=auto eol=lf
+
+*.rs   text diff=rust
+*.toml text
+*.md   text diff=markdown
+
+Cargo.lock text -diff linguist-generated=true
+
+*.mfsnap binary
+*.mfsess binary

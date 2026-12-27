@@ -1,0 +1,17 @@
+# Build output
+/target/
+
+# MemForge artefacts: these hold raw process memory and must never be committed
+*.mfsnap
+*.mfsess
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local tooling
+.claude/
+.env
