@@ -5,6 +5,14 @@
 
 #![forbid(unsafe_code)]
 
+mod address;
 mod capability;
+mod error;
+mod process;
 
+pub use address::{AddressRange, MemoryAddress, PointerWidth};
 pub use capability::{Capability, PlatformCapabilities, Support};
+pub use error::{Error, Result};
+pub use process::{
+    IdentityMatch, ProcessArchitecture, ProcessFilter, ProcessId, ProcessIdentity, ProcessInfo,
+};
