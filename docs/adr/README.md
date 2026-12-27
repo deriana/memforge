@@ -1,0 +1,13 @@
+# Architecture decision records
+
+Each record describes one decision, why it was made and what follows from it.
+A record is not rewritten when a decision changes. A new one replaces it, and
+the old one is marked as superseded.
+
+| Record | Status |
+|---|---|
+| [0001: Grow the workspace by need](0001-grow-the-workspace-by-need.md) | Accepted |
+| [0002: Handle-based backend contract](0002-handle-based-backend.md) | Accepted |
+| [0003: Addresses as checked integers](0003-addresses-as-checked-integers.md) | Accepted |
+
+Still to be decided: the snapshot file format, in phase 5.
