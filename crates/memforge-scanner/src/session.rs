@@ -19,6 +19,10 @@ const CANDIDATES_PER_TASK: usize = 16 * 1024;
 /// Candidates closer together than this are read with a single call.
 const MAX_GAP: u64 = 4096;
 
+/// Most memory that a single call reads for listed candidates. Every task keeps
+/// a buffer of this size at most.
+const MAX_SPAN: u64 = 256 * 1024;
+
 /// What a first scan looks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScanQuery {
@@ -313,7 +317,10 @@ fn refine_sparse(
             while start < task.end {
                 let base = addresses[start];
                 let mut end = start + 1;
-                while end < task.end && addresses[end].get() - addresses[end - 1].get() <= MAX_GAP {
+                while end < task.end
+                    && addresses[end].get() - addresses[end - 1].get() <= MAX_GAP
+                    && addresses[end].get() - base.get() < MAX_SPAN
+                {
                     end += 1;
                 }
                 let len = (addresses[end - 1].get() - base.get()) as usize + width;
