@@ -1,6 +1,6 @@
 //! Text as the user reads and writes it.
 
-use memforge_core::{AddressRange, Error, MemoryAddress, Result};
+use memforge_core::{AddressRange, Error, MemoryAddress, MemoryRegion, Result};
 
 /// Replaces characters that could change what the terminal shows.
 ///
@@ -18,6 +18,18 @@ pub fn printable(text: &str) -> String {
             }
         })
         .collect()
+}
+
+/// The permissions of a region, followed by what else touching it does.
+pub fn format_protection(region: &MemoryRegion) -> String {
+    let mut text = region.permissions.to_string();
+    if region.guarded {
+        text += " guard";
+    }
+    if region.copy_on_write == Some(true) {
+        text += " cow";
+    }
+    text
 }
 
 /// A size in the largest unit that keeps it at 1 or more.

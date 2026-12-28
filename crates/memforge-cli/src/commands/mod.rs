@@ -3,6 +3,7 @@
 mod freeze;
 mod memory;
 mod process;
+mod protect;
 mod scan;
 mod snapshot;
 
@@ -65,13 +66,13 @@ fn optional(value: Option<impl ToString>) -> String {
     value.map_or_else(|| "-".into(), |value| value.to_string())
 }
 
-fn region_row(region: &MemoryRegion) -> [String; 7] {
-    let guard = if region.guarded { " guard" } else { "" };
+fn region_row(region: &MemoryRegion) -> [String; 8] {
     [
         region.range.start().to_string(),
         region.range.end().to_string(),
         memforge_app::format_size(region.range.size()),
-        format!("{}{guard}", region.permissions),
+        memforge_app::format_protection(region),
+        optional(region.initial_permissions),
         format!("{} {}", region.state, region.memory_type),
         optional(
             region
@@ -83,7 +84,9 @@ fn region_row(region: &MemoryRegion) -> [String; 7] {
 }
 
 fn region_table(regions: &[MemoryRegion], output: &mut Output) -> Result<()> {
-    let headers = ["START", "END", "SIZE", "PERM", "TYPE", "SHARING", "NAME"];
+    let headers = [
+        "START", "END", "SIZE", "PERM", "INITIAL", "TYPE", "SHARING", "NAME",
+    ];
     output.table(headers, regions.iter().map(region_row))
 }
 

@@ -154,6 +154,61 @@ fn a_frozen_value_is_kept_until_the_process_exits() {
     assert!(child.0.wait().unwrap().success());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn protection_cannot_be_changed_on_linux() {
+    let fixture = Fixture::start();
+    let (pid, address) = (fixture.pid().to_string(), fixture.buffer.to_string());
+    let error = failure(&["memory", "protect", &pid, &address, "r--", "--yes"]);
+    assert_eq!(error, (6, "unsupported".into()));
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn protection_is_changed_after_confirmation() {
+    let mut fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    // A page that holds nothing but the buffer, also if pages are large.
+    let page = fixture.buffer.align_up(0x4000).unwrap();
+    let offset = page.offset_from(fixture.buffer).unwrap() as usize;
+    let page = page.to_string();
+    let protect = ["memory", "protect", &pid, &page];
+
+    let unconfirmed = failure(&[&protect[..], &["r--"]].concat());
+    assert_eq!(unconfirmed, (2, "invalid_input".into()));
+    let code = failure(&[&protect[..], &["rwx", "--yes"]].concat());
+    assert_eq!(code, (1, "protection_unchanged".into()));
+
+    let kept = document(&[&protect[..], &["r--", "--keep", "--yes"]].concat());
+    assert_eq!(kept["event"], "changed");
+    assert_eq!(kept["parts"][0]["before"], "rw-");
+    let write = ["memory", "write", &pid, &page, "5", "--yes"];
+    assert_eq!(failure(&write), (1, "unwritable".into()));
+    let regions = document(&["memory", "regions", &pid, "--protection", "r--"]);
+    let mut regions = regions.as_array().unwrap().iter();
+    assert!(regions.any(|region| region["range"]["start"] == *page));
+    document(&[&protect[..], &["rw-", "--keep", "--yes"]].concat());
+    document(&write);
+    assert_eq!(fixture.contents(offset, 4), 5i32.to_ne_bytes());
+
+    // Without --keep it waits.
+    let child = Command::new(program())
+        .arg("--json")
+        .args(protect)
+        .args(["none", "--yes"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = Guard(child);
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(child.0.stdout.take().unwrap()));
+    assert!(lines.next().unwrap().unwrap().contains("changed"));
+    fixture.stop();
+    let last = lines.map(Result::unwrap).last().unwrap();
+    assert!(last.contains("exited"), "{last}");
+    assert!(child.0.wait().unwrap().success());
+}
+
 #[test]
 fn a_scan_is_narrowed_down_from_the_standard_input() {
     let mut fixture = Fixture::start();

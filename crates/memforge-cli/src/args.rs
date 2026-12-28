@@ -118,6 +118,12 @@ pub enum MemoryCommand {
     /// Writes the value again whenever the process has changed it, until you
     /// press Ctrl+C or the process exits.
     Freeze(FreezeArguments),
+    /// Change how memory may be used
+    ///
+    /// The protection is restored when you press Ctrl+C, unless --keep is
+    /// given. MemForge neither makes memory executable nor program code
+    /// writable. Always affects whole pages, and does not work on Linux.
+    Protect(ProtectArguments),
 }
 
 #[derive(Debug, Args)]
@@ -136,6 +142,31 @@ pub struct FreezeArguments {
     /// Time between two looks at the value in milliseconds
     #[arg(long, value_name = "MS", default_value_t = 100)]
     pub interval: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct ProtectArguments {
+    /// Id of the process
+    #[arg(value_parser = parse_pid)]
+    pub pid: ProcessId,
+    /// Decimal, or hexadecimal with 0x
+    #[arg(value_parser = parse_address)]
+    pub address: MemoryAddress,
+    /// The new protection, such as r--, rw- or none
+    #[arg(value_parser = parse_permissions, allow_hyphen_values = true)]
+    pub protection: MemoryPermissions,
+    /// Number of bytes, which is rounded up to whole pages
+    #[arg(long, default_value = "1", value_parser = parse_size)]
+    pub length: u64,
+    /// Leave the memory changed and end at once
+    #[arg(long)]
+    pub keep: bool,
+    /// Also make shared memory writable, which other processes or a file may see
+    #[arg(long)]
+    pub allow_shared: bool,
+    /// Do not ask for confirmation
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 /// A value and the place to write it to.

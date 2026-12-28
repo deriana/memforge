@@ -722,6 +722,7 @@ dependencies = [
  "memforge-freeze",
  "memforge-memory",
  "memforge-platform",
+ "memforge-protection",
  "memforge-scanner",
  "memforge-snapshot",
  "memforge-tui",

@@ -9,7 +9,9 @@ mod watch;
 pub use snapshots::{
     SnapshotFile, default_snapshot_name, list_snapshots, save_snapshot, selected_bytes,
 };
-pub use text::{format_size, format_timestamp, hex_line, parse_range, parse_size, printable};
+pub use text::{
+    format_protection, format_size, format_timestamp, hex_line, parse_range, parse_size, printable,
+};
 pub use watch::{WatchEvent, Watcher};
 
 use memforge_core::reading::read_with_holes;
