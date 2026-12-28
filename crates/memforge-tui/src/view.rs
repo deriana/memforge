@@ -5,6 +5,7 @@
 
 use memforge_app::{format_size, format_timestamp, hex_line, printable};
 use memforge_core::{IdentityMatch, MemoryAddress, MemoryRegion, Support};
+use memforge_freeze::{FreezeEntry, FreezeStatus};
 use memforge_snapshot::SnapshotComparison;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -12,7 +13,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Gauge, Paragraph, Row, Table, Tabs, Wrap};
 
-use crate::app::{App, Field, HexView, Pending, Screen};
+use crate::app::{App, Field, HexView, Pending, PendingWrite, Screen};
 use crate::list::Selection;
 
 /// Below this width, columns that matter less are left out.
@@ -33,6 +34,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     frame.render_widget(
         Tabs::new(titles)
             .select(app.screen.index())
+            // All of them fit 80 columns this way.
+            .padding("", "")
+            .divider(" ")
             .highlight_style(selected),
         tabs,
     );
@@ -41,6 +45,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Screen::Processes => processes(frame, body, app),
         Screen::Memory => memory(frame, body, app),
         Screen::Scanner => scanner(frame, body, app),
+        Screen::Freeze => freeze(frame, body, app),
         Screen::Snapshots => snapshots(frame, body, app),
         Screen::Capabilities => capabilities(frame, body, app),
         Screen::Settings => settings(frame, body, app),
@@ -51,17 +56,20 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if app.help {
         popup(frame, "Help", HELP);
     }
-    if let Some(Pending::Write(write)) = &app.pending {
-        let text = format!(
-            "This changes the {} at {}\nfrom {} to {}\n\n\
-             A wrong change can crash the process or damage its data.\n\n\
-             Press y to continue or any other key to cancel.",
-            write.new.data_type(),
-            write.address,
-            write.old,
-            write.new
-        );
-        popup(frame, "Change memory", &text);
+    match &app.pending {
+        Some(Pending::Write(write)) => {
+            let what = "This changes";
+            popup(frame, "Change memory", &question(what, "", write));
+        }
+        Some(Pending::Freeze(write) | Pending::Refreeze(_, write)) => {
+            let until = "\nand keeps it there until you turn that off, detach or quit";
+            popup(
+                frame,
+                "Freeze a value",
+                &question("This sets", until, write),
+            );
+        }
+        Some(Pending::Snapshot(_)) | None => {}
     }
     if let Some(Pending::Snapshot(pending)) = &app.pending {
         let text = format!(
@@ -75,8 +83,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 }
 
+/// Asks whether to go ahead with a change.
+fn question(what: &str, more: &str, write: &PendingWrite) -> String {
+    let old = write.old.as_ref();
+    let old = old.map_or_else(|| "an unknown value".into(), ToString::to_string);
+    format!(
+        "{what} the {} at {}\nfrom {old} to {}{more}\n\n\
+         A wrong change can crash the process or damage its data.\n\n\
+         Press y to continue or any other key to cancel.",
+        write.new.data_type(),
+        write.address,
+        write.new
+    )
+}
+
 const HELP: &str = "\
-1-6, Tab      switch between screens
+1-7, Tab      switch between screens
 Arrows, PgUp, PgDn, Home, End   move
 /             filter the list
 Esc           cancel the running operation, or go back
@@ -84,7 +106,9 @@ q, Ctrl+C     quit
 
 Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter show bytes, toggle filters with r w x p m
-Scanner       t type, e condition, s scan, n new, w change value, Enter bytes
+Scanner       t type, e condition, s scan, n new, Enter bytes,
+              w change the value, f freeze it
+Freeze        Space on or off, a all, e change value, i interval, d remove
 Snapshots     c create, Enter verify, b set as base, d compare with base
 
 Conditions    100   > 5   <= 5   1..10   unknown
@@ -118,6 +142,14 @@ fn target_line(app: &App) -> Line<'static> {
     if target.exited {
         spans.push(Span::styled(" (exited)", colored(app, Color::Red)));
     }
+    let entries = app.freeze.engine.entries();
+    let active = entries
+        .iter()
+        .filter(|entry| entry.enabled && entry.status != FreezeStatus::Exited)
+        .count();
+    if active > 0 {
+        spans.push(Span::raw(format!(", {active} frozen")));
+    }
     Line::from(spans)
 }
 
@@ -130,8 +162,9 @@ fn key_hints(app: &App) -> &'static str {
         Screen::Memory if app.memory.hex.is_some() => "Up Down PgUp PgDn move  Esc back  ? help",
         Screen::Memory => "Enter bytes  / filter  r w x p m toggle filters  ? help  q quit",
         Screen::Scanner => {
-            "e condition  t type  s scan  n new  w change  Enter bytes  ? help  q quit"
+            "e condition  t type  s scan  n new  w change  f freeze  Enter bytes  ? help"
         }
+        Screen::Freeze => "Space on/off  a all  e value  i interval  d remove  ? help  q quit",
         Screen::Snapshots if app.snapshots.comparison.is_some() => "Up Down move  Esc back  ? help",
         Screen::Snapshots => "c create  Enter verify  b base  d compare  r refresh  ? help  q quit",
         Screen::Capabilities => "? help  q quit",
@@ -405,10 +438,12 @@ fn scanner(frame: &mut Frame, area: Rect, app: &mut App) {
     let lines = vec![
         Line::from(format!("Type:      {}", scanner.data_type)),
         Line::from(format!("Condition: {condition}")),
-        Line::from(if app.field == Some(Field::NewValue) {
-            format!("New value: {}", input(&scanner.new_value, true))
-        } else {
-            format!("Status:    {state}")
+        Line::from(match app.field {
+            Some(Field::NewValue) => format!("New value: {}", input(&scanner.new_value, true)),
+            Some(Field::FreezeValue) => {
+                format!("Freeze at: {}", input(&app.freeze.input, true))
+            }
+            _ => format!("Status:    {state}"),
         }),
     ];
     let title = if scanner.session.is_some() {
@@ -439,6 +474,89 @@ fn scanner(frame: &mut Frame, area: Rect, app: &mut App) {
         title,
         (headers, widths),
         list.len(),
+        selection,
+        row,
+    );
+}
+
+fn freeze(frame: &mut Frame, area: Rect, app: &mut App) {
+    let entries = app.freeze.engine.entries();
+    let reason = entries
+        .get(app.freeze.selection.index)
+        .filter(|entry| matches!(entry.status, FreezeStatus::Failed(_)))
+        .map(|entry| {
+            format!(
+                "Entry {} {}",
+                entry.id,
+                printable(&entry.status.to_string())
+            )
+        });
+    // The reason for a failure does not fit into the list.
+    let details = if reason.is_some() { 5 } else { 0 };
+    let [area, below] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(details)]).areas(area);
+    if let Some(reason) = reason {
+        let paragraph = Paragraph::new(reason).wrap(Wrap { trim: true });
+        frame.render_widget(paragraph.block(Block::bordered()), below);
+    }
+
+    let mut title = if entries.is_empty() {
+        "No frozen values; press f on a scan result".into()
+    } else {
+        format!("{} frozen values", entries.len())
+    };
+    let typed = match app.field {
+        Some(Field::FrozenValue) => "new value",
+        Some(Field::Interval) => "interval in ms",
+        _ => "",
+    };
+    if !typed.is_empty() {
+        title += &format!(", {typed}: {}", input(&app.freeze.input, true));
+    }
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(18),
+        Constraint::Length(5),
+        Constraint::Fill(1),
+        Constraint::Fill(1),
+        Constraint::Length(9),
+        Constraint::Length(if area.width >= WIDE { 8 } else { 0 }),
+        Constraint::Length(8),
+    ];
+    let headers = [
+        "ID",
+        "ADDRESS",
+        "TYPE",
+        "FROZEN AT",
+        "CURRENT",
+        "INTERVAL",
+        "WRITES",
+        "STATUS",
+    ];
+    let row = |index: usize| {
+        let entry: &FreezeEntry = &entries[index];
+        let current = entry.current.as_ref();
+        [
+            entry.id.to_string(),
+            entry.address.to_string(),
+            entry.value.data_type().to_string(),
+            entry.value.to_string(),
+            current.map_or_else(|| "-".into(), ToString::to_string),
+            format!("{} ms", entry.interval.as_millis()),
+            entry.writes.to_string(),
+            match &entry.status {
+                FreezeStatus::Failed(_) => "failed".into(),
+                status => status.to_string(),
+            },
+        ]
+    };
+    let selection = &mut app.freeze.selection;
+    table(
+        frame,
+        area,
+        title,
+        (headers, widths),
+        entries.len(),
         selection,
         row,
     );

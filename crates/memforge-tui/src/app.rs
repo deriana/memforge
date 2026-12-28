@@ -15,6 +15,7 @@ use memforge_core::{
     PlatformCapabilities, ProcessFilter, ProcessId, ProcessInfo, ProcessMemory, RegionFilter,
     Result, Value,
 };
+use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeId, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
 use memforge_scanner::{
     Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanResult, ScanSession,
@@ -41,16 +42,18 @@ pub enum Screen {
     Processes,
     Memory,
     Scanner,
+    Freeze,
     Snapshots,
     Capabilities,
     Settings,
 }
 
 impl Screen {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Processes,
         Self::Memory,
         Self::Scanner,
+        Self::Freeze,
         Self::Snapshots,
         Self::Capabilities,
         Self::Settings,
@@ -61,6 +64,7 @@ impl Screen {
             Self::Processes => "Processes",
             Self::Memory => "Memory",
             Self::Scanner => "Scanner",
+            Self::Freeze => "Freeze",
             Self::Snapshots => "Snapshots",
             Self::Capabilities => "Capabilities",
             Self::Settings => "Settings",
@@ -80,6 +84,11 @@ pub enum Field {
     Condition,
     /// What the selected result is to be changed to.
     NewValue,
+    /// What the selected result is to be kept at.
+    FreezeValue,
+    /// The same for a value that is frozen already.
+    FrozenValue,
+    Interval,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -184,6 +193,14 @@ pub struct Scanner {
 }
 
 #[derive(Default)]
+pub struct Freeze {
+    /// Values of the attached process only.
+    pub engine: Arc<Freezer>,
+    pub input: String,
+    pub selection: Selection,
+}
+
+#[derive(Default)]
 pub struct Snapshots {
     pub files: Vec<SnapshotFile>,
     pub selection: Selection,
@@ -228,12 +245,14 @@ impl Settings {
 pub enum Pending {
     Snapshot(PendingSnapshot),
     Write(PendingWrite),
+    Freeze(PendingWrite),
+    Refreeze(FreezeId, PendingWrite),
 }
 
 pub struct PendingWrite {
     pub address: MemoryAddress,
-    /// As of the latest scan.
-    pub old: Value,
+    /// What it was when somebody last looked, if that is known.
+    pub old: Option<Value>,
     pub new: Value,
 }
 
@@ -262,6 +281,7 @@ pub struct App {
     pub processes: Processes,
     pub memory: Memory,
     pub scanner: Scanner,
+    pub freeze: Freeze,
     pub snapshots: Snapshots,
     pub settings: Settings,
 }
@@ -294,6 +314,7 @@ impl App {
                 results: Vec::new(),
                 selection: Selection::default(),
             },
+            freeze: Freeze::default(),
             snapshots: Snapshots::default(),
             settings: Settings {
                 writable_only: true,
@@ -423,7 +444,7 @@ impl App {
         match key {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('?') => self.help = true,
-            KeyCode::Char(digit @ '1'..='6') => {
+            KeyCode::Char(digit @ '1'..='7') => {
                 self.open(Screen::ALL[digit as usize - '1' as usize]);
             }
             KeyCode::Tab => self.open(step(self.screen, 1)),
@@ -433,6 +454,7 @@ impl App {
                 Screen::Processes => self.processes_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Scanner => self.scanner_key(key),
+                Screen::Freeze => self.freeze_key(key),
                 Screen::Snapshots => self.snapshots_key(key),
                 Screen::Capabilities => {}
                 Screen::Settings => self.settings_key(key),
@@ -467,6 +489,7 @@ impl App {
             Field::RegionFilter => &mut self.memory.text,
             Field::Condition => &mut self.scanner.condition,
             Field::NewValue => &mut self.scanner.new_value,
+            Field::FreezeValue | Field::FrozenValue | Field::Interval => &mut self.freeze.input,
         };
         match key {
             KeyCode::Char(character) => text.push(character),
@@ -478,6 +501,9 @@ impl App {
                 match field {
                     Field::Condition => self.scan(),
                     Field::NewValue => self.propose_write(),
+                    Field::FreezeValue => self.propose_freeze(),
+                    Field::FrozenValue => self.propose_refreeze(),
+                    Field::Interval => self.set_interval(),
                     Field::ProcessFilter | Field::RegionFilter => {}
                 }
             }
@@ -492,7 +518,7 @@ impl App {
         match field {
             Field::ProcessFilter => self.processes.update(),
             Field::RegionFilter => self.memory.update(),
-            Field::Condition | Field::NewValue => {}
+            _ => {}
         }
     }
 
@@ -563,7 +589,8 @@ impl App {
             app.memory.hex = None;
             app.memory.selection = Selection::default();
             app.memory.update();
-            // Results of another process mean nothing here.
+            // Values and results of another process mean nothing here.
+            app.freeze.engine.clear();
             app.scanner.session = None;
             app.scanner.results.clear();
             app.watch_target(pid);
@@ -577,6 +604,7 @@ impl App {
             return;
         }
         self.target = None;
+        self.freeze.engine.clear();
         // Late news about the process are now out of date.
         self.target_number += 1;
         self.memory = Memory::default();
@@ -712,6 +740,12 @@ impl App {
                 scanner.new_value.clear();
                 self.field = Some(Field::NewValue);
             }
+            KeyCode::Char('f') => {
+                if let Some(result) = scanner.results.get(scanner.selection.index) {
+                    self.freeze.input = result.value.to_string();
+                    self.field = Some(Field::FreezeValue);
+                }
+            }
             KeyCode::Char('t') if scanner.session.is_some() => {
                 self.error("the type is fixed until a new scan is begun with n");
             }
@@ -794,15 +828,20 @@ impl App {
 
     /// Asks before changing the selected result.
     fn propose_write(&mut self) {
-        let scanner = &self.scanner;
-        let Some(result) = scanner.results.get(scanner.selection.index) else {
-            return;
-        };
-        let (address, old) = (result.address, result.value.clone());
-        let new = Value::parse(scanner.data_type, &scanner.new_value);
-        if let Some(new) = self.check(new) {
-            self.pending = Some(Pending::Write(PendingWrite { address, old, new }));
-        }
+        let text = self.scanner.new_value.clone();
+        self.pending = self.change_of_result(&text).map(Pending::Write);
+    }
+
+    fn propose_freeze(&mut self) {
+        let text = self.freeze.input.clone();
+        self.pending = self.change_of_result(&text).map(Pending::Freeze);
+    }
+
+    fn change_of_result(&mut self, text: &str) -> Option<PendingWrite> {
+        let result = self.scanner.results.get(self.scanner.selection.index)?;
+        let (address, old) = (result.address, Some(result.value.clone()));
+        let new = self.check(Value::parse(self.scanner.data_type, text))?;
+        Some(PendingWrite { address, old, new })
     }
 
     fn change(&mut self, write: PendingWrite) {
@@ -842,6 +881,99 @@ impl App {
                 shown.value = current;
             }
         });
+    }
+
+    // Freeze
+
+    fn freeze_result(&mut self, write: PendingWrite) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let PendingWrite { address, new, .. } = write;
+        let (platform, engine) = (self.platform.clone(), self.freeze.engine.clone());
+        let request = FreezeRequest {
+            process: memory.process().identity(),
+            address,
+            value: new,
+            interval: DEFAULT_INTERVAL,
+            allow_shared: false,
+        };
+        self.start(
+            "freezing",
+            move |_| engine.add(platform.as_ref(), request),
+            move |app, result| {
+                if app.check(result).is_some() {
+                    app.inform(format!(
+                        "{address} is frozen; press 4 to see all such values"
+                    ));
+                }
+            },
+        );
+    }
+
+    fn selected_entry(&self) -> Option<FreezeEntry> {
+        let entries = self.freeze.engine.entries();
+        entries.into_iter().nth(self.freeze.selection.index)
+    }
+
+    fn freeze_key(&mut self, key: KeyCode) {
+        let entries = self.freeze.engine.entries();
+        if self.freeze.selection.key(key, entries.len()) {
+            return;
+        }
+        let Some(entry) = entries.get(self.freeze.selection.index) else {
+            return;
+        };
+        let engine = &self.freeze.engine;
+        let result = match key {
+            KeyCode::Char(' ') => engine.set_enabled(entry.id, !entry.enabled),
+            KeyCode::Char('a') => {
+                engine.set_all_enabled(!entries.iter().any(|entry| entry.enabled));
+                Ok(())
+            }
+            KeyCode::Char('d') | KeyCode::Delete => engine.remove(entry.id),
+            KeyCode::Char('e') => {
+                self.freeze.input = entry.value.to_string();
+                self.field = Some(Field::FrozenValue);
+                Ok(())
+            }
+            KeyCode::Char('i') => {
+                self.freeze.input = entry.interval.as_millis().to_string();
+                self.field = Some(Field::Interval);
+                Ok(())
+            }
+            _ => return,
+        };
+        self.status = None;
+        self.check(result);
+    }
+
+    fn propose_refreeze(&mut self) {
+        let Some(entry) = self.selected_entry() else {
+            return;
+        };
+        let new = Value::parse(entry.value.data_type(), &self.freeze.input);
+        if let Some(new) = self.check(new) {
+            let write = PendingWrite {
+                address: entry.address,
+                old: entry.current,
+                new,
+            };
+            self.pending = Some(Pending::Refreeze(entry.id, write));
+        }
+    }
+
+    fn set_interval(&mut self) {
+        let Some(entry) = self.selected_entry() else {
+            return;
+        };
+        let interval = self.freeze.input.trim().parse().map_err(|_| {
+            Error::InvalidInput("the interval is a whole number of milliseconds".into())
+        });
+        let engine = self.freeze.engine.clone();
+        let set = interval
+            .and_then(|interval| engine.set_interval(entry.id, Duration::from_millis(interval)));
+        self.check(set);
     }
 
     // Snapshots
@@ -912,13 +1044,18 @@ impl App {
         if !matches!(key, KeyCode::Char('y' | 'Y')) {
             self.inform(match pending {
                 Pending::Snapshot(_) => "no snapshot was created",
-                Pending::Write(_) => "nothing was changed",
+                _ => "nothing was changed",
             });
             return;
         }
         match pending {
             Pending::Snapshot(snapshot) => self.capture(snapshot),
             Pending::Write(write) => self.change(write),
+            Pending::Freeze(write) => self.freeze_result(write),
+            Pending::Refreeze(id, write) => {
+                let set = self.freeze.engine.set_value(id, write.new);
+                self.check(set);
+            }
         }
     }
 

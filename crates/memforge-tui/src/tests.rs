@@ -62,6 +62,26 @@ impl Session {
         }
     }
 
+    /// Waits until another thread has made the screen show all of `texts`.
+    fn waits_for(&mut self, texts: &[&str]) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            let screen = self.screen();
+            if texts.iter().all(|text| screen.contains(text)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.shows(texts);
+    }
+
+    fn value(&self, address: u64) -> i32 {
+        let mut bytes = [0; 4];
+        let address = memforge_core::MemoryAddress::new(address);
+        memforge_core::ProcessMemory::read(&*self.memory, address, &mut bytes).unwrap();
+        i32::from_ne_bytes(bytes)
+    }
+
     fn screen_sized(&mut self, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
@@ -165,18 +185,12 @@ fn a_result_is_changed_after_confirmation() {
     session.memory.write(0x1010, &128i32.to_ne_bytes());
     session.enter("e128\nw9999\n");
     session.shows(&["Change memory", "from 128 to 9999"]);
-    let value = |session: &Session| {
-        let mut bytes = [0; 4];
-        let address = memforge_core::MemoryAddress::new(0x1010);
-        memforge_core::ProcessMemory::read(&*session.memory, address, &mut bytes).unwrap();
-        i32::from_ne_bytes(bytes)
-    };
     session.enter("n");
     session.shows(&["nothing was changed"]);
-    assert_eq!(value(&session), 128);
+    assert_eq!(session.value(0x1010), 128);
     session.enter("w9999\ny");
     session.shows(&["changed 0x000000001010 to 9999", "9999 "]);
-    assert_eq!(value(&session), 9999);
+    assert_eq!(session.value(0x1010), 9999);
     session.enter("wabc\n");
     session.shows(&["Error: invalid input"]);
 
@@ -186,6 +200,50 @@ fn a_result_is_changed_after_confirmation() {
     session.platform.start(7, 2, Some(Arc::new(other)));
     session.enter("w5\ny");
     session.shows(&["Error: the results belong to"]);
+}
+
+#[test]
+fn a_result_is_frozen_until_the_process_is_detached() {
+    let mut session = Session::start();
+    session.enter("\n");
+    session.memory.write(0x1010, &128i32.to_ne_bytes());
+    // The current value is suggested.
+    session.enter("3e128\nf");
+    session.shows(&["Freeze at: 128"]);
+    session.enter("0\n");
+    session.shows(&["Freeze a value", "from 128 to 1280"]);
+    session.enter("n");
+    session.shows(&["nothing was changed"]);
+    session.enter("f0\ny4");
+    session.waits_for(&["1 frozen values", ", 1 frozen", "1280", "100 ms", "holding"]);
+    session.memory.write(0x1010, &5i32.to_ne_bytes());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while session.value(0x1010) != 1280 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    session.enter("e1\n");
+    session.shows(&["to 12801"]);
+    session.enter("yi0\n");
+    session.waits_for(&["12801 ", "1000 ms"]);
+    session.enter("ix\n");
+    session.shows(&["Error: invalid input: the interval"]);
+    session.enter(" ");
+    session.waits_for(&["off"]);
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains("7 Settings"), "{screen}");
+    assert!(!screen.contains(", 1 frozen"), "{screen}");
+    // Again for the same place.
+    session.enter("3f\ny");
+    session.shows(&["Error: invalid input: entry 1 already freezes"]);
+
+    session.enter("4a");
+    session.waits_for(&["holding"]);
+    session.enter("1x");
+    session.enter("4");
+    session.shows(&["No frozen values", "no process attached"]);
+    assert!(session.app.freeze.engine.entries().is_empty());
 }
 
 #[test]
@@ -215,9 +273,9 @@ fn a_scan_can_be_cancelled_while_the_interface_responds() {
 #[test]
 fn snapshots_are_created_verified_and_compared() {
     let mut session = Session::start();
-    session.enter("4c");
+    session.enter("5c");
     session.shows(&["Error: no process is attached"]);
-    session.enter("1\n4c");
+    session.enter("1\n5c");
     session.shows(&["Create a snapshot", "8.0 KiB", "passwords"]);
     session.enter("n");
     session.shows(&["no snapshot was created", "0 snapshots"]);
@@ -286,22 +344,22 @@ fn every_screen_fits_every_size() {
     let mut session = Session::start();
     session.enter("\n");
     for (width, height) in [(1, 1), (20, 5), (40, 10), (80, 24), (300, 100)] {
-        for screen in "123456?".chars() {
+        for screen in "1234567?".chars() {
             session.enter(&screen.to_string());
             session.screen_sized(width, height);
         }
         session.press(KeyCode::Esc);
-        session.enter("4c");
+        session.enter("5c");
         session.screen_sized(width, height);
         session.enter("n");
     }
-    session.enter("5");
+    session.enter("6");
     session.shows(&[
         "Capabilities on fake",
         "memory writing",
         "not implemented by this backend",
     ]);
-    session.enter("6 ");
+    session.enter("7 ");
     session.shows(&["Scan only writable memory", "off"]);
     session.enter("q");
     assert!(session.app.quit);
