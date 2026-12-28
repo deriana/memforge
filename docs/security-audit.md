@@ -46,8 +46,9 @@ are too long.
 - All 168 packages in `Cargo.lock` were looked up in the [OSV](https://osv.dev)
   database, which includes the advisories of RustSec. None had a known
   vulnerability on that day.
-- `audit.yml` repeats this for every change of `Cargo.lock` and once a week. It has
-  not run yet.
+- `audit.yml` repeats this for every change of `Cargo.lock` and once a week. On
+  the same day it reported RUSTSEC-2026-0724 in `zbus`, which only the window for Linux
+  uses. Version 5.19.1 fixes it, but the advisory did not list that version yet.
 - All licenses permit use in a program under the MIT license. The release archives
   contain their texts.
 

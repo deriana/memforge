@@ -5,7 +5,9 @@ the project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-Planned as version 0.1.0.
+## [0.1.0] - 2026-12-28
+
+The first release.
 
 ### Added
 
@@ -56,6 +58,6 @@ Planned as version 0.1.0.
   it. A box next to each match freezes it.
 - The window can remember a value by its pointer paths, and finds it again when the
   program is opened the next time.
-- An installer for Windows, which is built with `installer\build.ps1`. It also makes
-  `memforge` available in every terminal.
+- An installer for Windows, which also makes `memforge` available in every terminal.
+- An AppImage with the window for Linux on x86_64.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

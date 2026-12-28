@@ -84,9 +84,14 @@ has the numbers so far.
 
 The steps are in the [roadmap](roadmap.md#before-a-release). A tag such as `v0.1.0`
 starts the release workflow, which tests and builds every target and creates a
-draft. A person checks and publishes it.
+draft. A person checks and publishes it. Pushing a branch such as `release-0.1.0`
+first does the same without a draft.
 
-Each archive contains `THIRD-PARTY.txt` with the licenses of all packages in its
+`installer\build.ps1` builds the installer for Windows and needs
+[Inno Setup](https://jrsoftware.org/isinfo.php). `installer/build-appimage.sh` builds the
+AppImage. Both write to `target/installer`.
+
+Each of these files and each archive contains `THIRD-PARTY.txt` with the licenses of all packages in its
 programs. To see it:
 
 ```sh

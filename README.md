@@ -21,8 +21,7 @@ for debugging and for learning how operating systems manage memory.
 ---
 
 > [!NOTE]
-> **Early development.** There is no release yet, so MemForge has to be built from the
-> source. See the [roadmap](docs/roadmap.md) for what is done and what comes next.
+> **Early development.** Version 0.1.0 is the first one. See the [roadmap](docs/roadmap.md) for what is done and what comes next.
 
 ## See it work
 
@@ -73,7 +72,10 @@ changed 0x0272b02b5f44 from 131 to 9999
 
 ## Quick start
 
-You need [Rust](https://rustup.rs) 1.88 or newer.
+Download MemForge from the [releases](https://github.com/deriana/memforge/releases):
+the installer for Windows, the AppImage with the window for Linux, or an archive.
+
+To build it yourself, you need [Rust](https://rustup.rs) 1.88 or newer:
 
 ```sh
 git clone https://github.com/deriana/memforge.git
@@ -81,9 +83,6 @@ cd memforge
 cargo install --path crates/memforge-cli   # the memforge program
 cargo install --path crates/memforge-gui   # the window
 ```
-
-On Windows, `installer\build.ps1` makes an installer of both. It needs
-[Inno Setup](https://jrsoftware.org/isinfo.php).
 
 Then open the window with `memforge-gui`, or start in the terminal:
 

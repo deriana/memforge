@@ -137,7 +137,7 @@ The same tests pass in CI on ARM64 and on macOS, there as root. See
 | Security and stability | Done, see the [security audit](security-audit.md) |
 | Required documents | Done |
 | Tests on macOS and ARM64 | Verified in CI |
-| Release archives | Implemented as a workflow, not run |
+| Release archives, installer and AppImage | Built and tried by the release workflow |
 
 ## Platforms (2, 5)
 

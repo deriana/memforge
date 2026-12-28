@@ -23,6 +23,7 @@ find one number and change it, and expect a window with buttons.
 ## Consequences
 
 - There are many more dependencies, but only this program contains them.
-- Release archives for Linux do not contain it. It has to be built there.
+- Release archives for Linux do not contain it. There is an AppImage for x86_64 instead,
+  which uses the graphics libraries of the system.
 - The tests do not show whether it looks good or whether a graphics driver has
   problems with it.

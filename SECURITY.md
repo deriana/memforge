@@ -1,6 +1,6 @@
 # Security policy
 
-MemForge has not been released yet, so there are no supported versions.
+Only the latest release gets fixes. At the moment, that is version 0.1.
 
 ## Reporting a vulnerability
 

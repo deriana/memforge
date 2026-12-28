@@ -1,7 +1,9 @@
 # The window
 
 `memforge-gui` does one task with as few steps as possible: find a number in a
-program, and change it. Build it with
+program, and change it. On Windows it is part of the installer and on Linux it is the
+AppImage, both under [releases](https://github.com/deriana/memforge/releases). To build it
+yourself, run
 
 ```sh
 cargo build --release -p memforge-gui

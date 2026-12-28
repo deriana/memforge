@@ -41,7 +41,7 @@ The [test plan](test-plan.md) with a real program, and then the steps
 
 - **macOS was only tested in CI**, as root and with programs of this project. Nobody
   has used it on a Mac yet.
-- **The release workflow has never run**, because there is no version tag yet.
+- **The [test plan](test-plan.md)** was not gone through completely before 0.1.0.
 - **BSD has no backend**, as decided in
   [ADR 0004](adr/0004-no-bsd-backend-yet.md). Android compiles but is untested.
 - **Benchmarks** were only run on one Windows machine, see

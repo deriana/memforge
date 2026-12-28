@@ -1,9 +1,11 @@
 # Builds a draft release for a version tag. A person checks and publishes it.
+# A branch such as release-0.1.0 only builds and tests the files.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    branches: ["release-*"]
 
 permissions:
   contents: read
@@ -18,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The tag has to match Cargo.toml
+        if: github.ref_type == 'tag'
         run: |
           version="$(cargo metadata --no-deps --locked --format-version 1 |
             jq -r '.packages[] | select(.name == "memforge-cli") | .version')"
@@ -70,15 +73,45 @@ jobs:
             fi
             tar -czf "dist/$name.tar.gz" "$name"
           fi
+      - name: Build and try the installer
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          installer\build.ps1
+          installer\test.ps1
+          Copy-Item target\installer\MemForge-Setup-*.exe dist
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
+  # The window for Linux. It uses the libraries of the system, so it is built on
+  # an old one.
+  appimage:
+    name: Build the AppImage
+    needs: version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh installer/build-appimage.sh
+      - name: It opens and stays open
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libegl1 libgl1 libgl1-mesa-dri libxkbcommon-x11-0 libxcursor1 libxi6
+          status=0
+          timeout 15 xvfb-run -a target/installer/MemForge-*.AppImage --appimage-extract-and-run || status=$?
+          test "$status" = 124
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: target/installer/MemForge-*.AppImage
+          if-no-files-found: error
+
   draft:
     name: Create the draft
-    needs: build
+    needs: [build, appimage]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -93,8 +126,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd files
-          sha256sum memforge-* > SHA256SUMS
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          tree="https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME"
+          version="${GITHUB_REF_NAME#v}"
+          cat > ../notes.md <<END
+          | System | Download |
+          |---|---|
+          | **Windows** | \`MemForge-Setup-$version.exe\` installs the window and the \`memforge\` command |
+          | **Linux**, window | \`MemForge-$version-x86_64.AppImage\`. Make it executable, then open it |
+          | **Linux**, terminal | \`memforge-$GITHUB_REF_NAME-x86_64-unknown-linux-musl.tar.gz\`, or \`aarch64\` for ARM |
+          | **macOS** | The archive with \`apple-darwin\`, \`aarch64\` for Apple chips. Only tested in CI |
+
+          The files are not signed, so Windows and macOS warn about them. \`SHA256SUMS\` has their checksums.
+
+          Use MemForge only with programs that you may examine, and not in online games.
+          [Changes]($tree/CHANGELOG.md) · [What was tested]($tree/docs/platform-support.md)
+          END
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "MemForge $GITHUB_REF_NAME" \
-            --notes "See CHANGELOG.md for the changes and docs/platform-support.md for what was tested." \
-            memforge-* SHA256SUMS
+            --title "MemForge $version" --notes-file ../notes.md -- *

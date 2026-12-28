@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MemForge
+Comment=Find a value in a running program and change it
+Exec=memforge-gui
+Icon=memforge
+Categories=Development;Debugger;
+Terminal=false
