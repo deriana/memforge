@@ -2,12 +2,11 @@
 
 use std::time::Instant;
 
-use memforge_core::{Error, MemoryAddress, MemoryRegion, ProcessMemory, Result};
+use memforge_core::{Control, Error, MemoryAddress, MemoryRegion, ProcessMemory, Result};
 
-use crate::control::ScanControl;
 use crate::engine::{Collection, Plan, ScanOptions, ScanStatistics, scan_ranges};
 use crate::pattern::Pattern;
-use crate::reader::readable_ranges;
+use memforge_core::reading::readable_ranges;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PatternMatch {
@@ -48,7 +47,7 @@ pub fn find_patterns(
     regions: &[MemoryRegion],
     patterns: &[Pattern],
     options: &ScanOptions,
-    control: &mut ScanControl,
+    control: &mut Control,
 ) -> Result<PatternScan> {
     let started = Instant::now();
     options.validate()?;

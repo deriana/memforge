@@ -1,11 +1,11 @@
-//! Cancellation and progress of a running scan.
+//! Cancellation and progress of a long operation.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use memforge_core::{Error, Result};
+use crate::error::{Error, Result};
 
-/// Stops a scan from another thread or a signal handler. Clones share state.
+/// Stops an operation from another thread or a signal handler. Clones share state.
 #[derive(Debug, Clone, Default)]
 pub struct CancellationToken(Arc<AtomicBool>);
 
@@ -22,7 +22,8 @@ impl CancellationToken {
         self.0.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn check(&self) -> Result<()> {
+    /// Fails with [`Error::Cancelled`] once the token was cancelled.
+    pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             return Err(Error::Cancelled);
         }
@@ -31,22 +32,22 @@ impl CancellationToken {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScanProgress {
-    /// Work done so far, out of `total`. The unit depends on the kind of scan.
+pub struct Progress {
+    /// Work done so far, out of `total`. The unit depends on the operation.
     pub completed: u64,
     pub total: u64,
-    /// Matches found so far.
-    pub matches: u64,
+    /// Matches or changes found so far.
+    pub found: u64,
 }
 
-/// How the caller follows and stops a scan. The default does neither.
+/// How the caller follows and stops an operation. The default does neither.
 #[derive(Default)]
-pub struct ScanControl<'a> {
+pub struct Control<'a> {
     cancellation: CancellationToken,
-    on_progress: Option<&'a mut dyn FnMut(ScanProgress)>,
+    on_progress: Option<&'a mut dyn FnMut(Progress)>,
 }
 
-impl<'a> ScanControl<'a> {
+impl<'a> Control<'a> {
     pub fn new(cancellation: CancellationToken) -> Self {
         Self {
             cancellation,
@@ -54,19 +55,19 @@ impl<'a> ScanControl<'a> {
         }
     }
 
-    /// Calls `on_progress` on the scanning thread, many times per second. The
-    /// scan waits for it, so it should return quickly.
+    /// Calls `on_progress` on the working thread, many times per second. The
+    /// operation waits for it, so it should return quickly.
     #[must_use]
-    pub fn with_progress(mut self, on_progress: &'a mut dyn FnMut(ScanProgress)) -> Self {
+    pub fn with_progress(mut self, on_progress: &'a mut dyn FnMut(Progress)) -> Self {
         self.on_progress = Some(on_progress);
         self
     }
 
-    pub(crate) fn cancellation(&self) -> &CancellationToken {
+    pub fn cancellation(&self) -> &CancellationToken {
         &self.cancellation
     }
 
-    pub(crate) fn report(&mut self, progress: ScanProgress) {
+    pub fn report(&mut self, progress: Progress) {
         if let Some(on_progress) = &mut self.on_progress {
             on_progress(progress);
         }

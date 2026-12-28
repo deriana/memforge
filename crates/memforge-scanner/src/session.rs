@@ -3,15 +3,15 @@
 use std::time::Instant;
 
 use memforge_core::{
-    Error, IdentityMatch, MemoryAddress, MemoryRegion, ProcessIdentity, ProcessMemory, Result,
+    Control, Error, IdentityMatch, MemoryAddress, MemoryRegion, ProcessIdentity, ProcessMemory,
+    Progress, Result,
 };
 
 use crate::comparison::{Comparison, Matcher, compile};
-use crate::control::{ScanControl, ScanProgress};
 use crate::engine::{Collection, Plan, ScanOptions, ScanStatistics, in_batches, scan_ranges};
-use crate::reader::readable_ranges;
 use crate::results::{Candidates, Dense, DenseBlock, Sparse, aligned_offsets};
 use crate::value::{MemoryDataType, Value};
+use memforge_core::reading::readable_ranges;
 
 /// Listed candidates handled as one piece of work.
 const CANDIDATES_PER_TASK: usize = 16 * 1024;
@@ -70,7 +70,7 @@ impl ScanSession {
         regions: &[MemoryRegion],
         query: &ScanQuery,
         options: &ScanOptions,
-        control: &mut ScanControl,
+        control: &mut Control,
     ) -> Result<Self> {
         let started = Instant::now();
         options.validate()?;
@@ -165,7 +165,7 @@ impl ScanSession {
         &mut self,
         memory: &dyn ProcessMemory,
         comparison: &Comparison,
-        control: &mut ScanControl,
+        control: &mut Control,
     ) -> Result<()> {
         let started = Instant::now();
         if *comparison == Comparison::Unknown {
@@ -199,7 +199,7 @@ impl ScanSession {
         memory: &dyn ProcessMemory,
         dense: &Dense,
         matcher: &dyn Matcher,
-        control: &mut ScanControl,
+        control: &mut Control,
     ) -> Result<(Candidates, ScanStatistics)> {
         let total = dense.blocks.len() as u64;
         let mut completed = 0;
@@ -230,10 +230,10 @@ impl ScanSession {
                         kept.push(block);
                     }
                 }
-                control.report(ScanProgress {
+                control.report(Progress {
                     completed,
                     total,
-                    matches: kept.count(),
+                    found: kept.count(),
                 });
                 true
             },
@@ -293,7 +293,7 @@ fn refine_sparse(
     sparse: &Sparse,
     width: usize,
     matcher: &dyn Matcher,
-    control: &mut ScanControl,
+    control: &mut Control,
 ) -> Result<(Candidates, ScanStatistics)> {
     let addresses = &sparse.addresses;
     let total = addresses.len() as u64;
@@ -343,10 +343,10 @@ fn refine_sparse(
                 statistics.add(read);
                 completed += count;
             }
-            control.report(ScanProgress {
+            control.report(Progress {
                 completed,
                 total,
-                matches: kept.count(),
+                found: kept.count(),
             });
             true
         },

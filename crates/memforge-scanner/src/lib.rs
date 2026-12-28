@@ -7,17 +7,14 @@
 #![forbid(unsafe_code)]
 
 mod comparison;
-mod control;
 mod engine;
 mod find;
 mod pattern;
-mod reader;
 mod results;
 mod session;
 mod value;
 
 pub use comparison::Comparison;
-pub use control::{CancellationToken, ScanControl, ScanProgress};
 pub use engine::{ScanOptions, ScanStatistics};
 pub use find::{PatternMatch, PatternScan, find_patterns};
 pub use pattern::Pattern;

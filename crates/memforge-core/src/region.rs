@@ -1,5 +1,6 @@
 //! Memory regions and filtering.
 
+use std::cmp::Ordering;
 use std::fmt;
 
 use crate::address::AddressRange;
@@ -123,6 +124,49 @@ impl MemoryRegion {
     /// The most specific name available for display.
     pub fn name(&self) -> Option<&str> {
         self.backing.as_deref().or(self.label.as_deref())
+    }
+}
+
+/// How the regions of a process differ between two moments.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegionChanges {
+    /// Regions that start where none started before.
+    pub added: Vec<MemoryRegion>,
+    /// Regions whose start address is no longer the start of one.
+    pub removed: Vec<MemoryRegion>,
+    /// Regions that start at the same address but differ otherwise, as they
+    /// were before and after.
+    pub altered: Vec<(MemoryRegion, MemoryRegion)>,
+}
+
+impl RegionChanges {
+    /// Compares two lists that are in ascending address order.
+    pub fn between(old: &[MemoryRegion], new: &[MemoryRegion]) -> Self {
+        let mut changes = Self::default();
+        let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+        loop {
+            let order = match (old.peek(), new.peek()) {
+                (Some(a), Some(b)) => a.range.start().cmp(&b.range.start()),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => return changes,
+            };
+            match order {
+                Ordering::Less => changes.removed.extend(old.next().cloned()),
+                Ordering::Greater => changes.added.extend(new.next().cloned()),
+                Ordering::Equal => {
+                    if let (Some(before), Some(after)) = (old.next(), new.next())
+                        && before != after
+                    {
+                        changes.altered.push((before.clone(), after.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.altered.is_empty()
     }
 }
 
@@ -261,5 +305,24 @@ mod tests {
     fn permissions_format_like_ls() {
         assert_eq!(MemoryPermissions::READ_EXECUTE.to_string(), "r-x");
         assert_eq!(format!("{:>5}", MemoryPermissions::NONE), "  ---");
+    }
+
+    #[test]
+    fn changes_between_two_layouts() {
+        let region = |start, size, permissions| {
+            let range = AddressRange::new(crate::MemoryAddress::new(start), size).unwrap();
+            MemoryRegion::new(range, permissions)
+        };
+        let gone = region(0x1000, 0x1000, MemoryPermissions::READ);
+        let same = region(0x3000, 0x1000, MemoryPermissions::READ);
+        let before = region(0x5000, 0x1000, MemoryPermissions::READ);
+        let after = region(0x5000, 0x2000, MemoryPermissions::READ);
+        let new = region(0x9000, 0x1000, MemoryPermissions::READ);
+        let old_layout = [gone.clone(), same.clone(), before.clone()];
+        let changes = RegionChanges::between(&old_layout, &[same, after.clone(), new.clone()]);
+        assert_eq!(changes.removed, [gone]);
+        assert_eq!(changes.added, [new]);
+        assert_eq!(changes.altered, [(before, after)]);
+        assert!(RegionChanges::between(&old_layout, &old_layout).is_empty());
     }
 }

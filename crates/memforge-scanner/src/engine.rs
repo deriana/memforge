@@ -3,11 +3,10 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use memforge_core::{AddressRange, Error, MemoryAddress, ProcessMemory, Result};
+use memforge_core::{AddressRange, Control, Error, MemoryAddress, ProcessMemory, Progress, Result};
 use rayon::prelude::*;
 
-use crate::control::{ScanControl, ScanProgress};
-use crate::reader::read_with_holes;
+use memforge_core::reading::read_with_holes;
 
 /// Limits of a scan. The defaults suit interactive use.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,9 +105,9 @@ impl Workspace {
 /// checked before every item.
 pub(crate) fn in_batches<I: Sync, R: Send>(
     items: impl Iterator<Item = I>,
-    control: &mut ScanControl,
+    control: &mut Control,
     work: impl Fn(&I, &mut Workspace) -> Result<R> + Sync,
-    mut finish: impl FnMut(&mut ScanControl, Vec<R>) -> bool,
+    mut finish: impl FnMut(&mut Control, Vec<R>) -> bool,
 ) -> Result<()> {
     let batch_size = rayon::current_num_threads() * 4;
     let mut workspaces: Vec<Workspace> = Vec::new();
@@ -164,7 +163,7 @@ pub(crate) struct Plan<'a> {
 pub(crate) fn scan_ranges<C: Collection>(
     memory: &dyn ProcessMemory,
     plan: Plan,
-    control: &mut ScanControl,
+    control: &mut Control,
     empty: impl Fn() -> C + Sync,
     visit: impl Fn(Segment, &mut C, &mut Vec<usize>) + Sync,
 ) -> Result<Outcome<C>> {
@@ -237,10 +236,10 @@ pub(crate) fn scan_ranges<C: Collection>(
                 outcome.collection.truncate(max_count);
                 outcome.truncated = true;
             }
-            control.report(ScanProgress {
+            control.report(Progress {
                 completed,
                 total,
-                matches: outcome.collection.count(),
+                found: outcome.collection.count(),
             });
             !outcome.truncated
         },

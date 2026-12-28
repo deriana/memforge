@@ -7,10 +7,10 @@
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use memforge_core::{AddressRange, MemoryAddress, MemoryPermissions, MemoryRegion, ProcessId};
-use memforge_scanner::{
-    Comparison, MemoryDataType, ScanControl, ScanOptions, ScanQuery, ScanSession, Value,
+use memforge_core::{
+    AddressRange, Control, MemoryAddress, MemoryPermissions, MemoryRegion, ProcessId,
 };
+use memforge_scanner::{Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanSession, Value};
 
 const SIZE: usize = 256 << 20;
 
@@ -40,7 +40,7 @@ fn chunk_sizes(criterion: &mut Criterion) {
             group.bench_function(id, |bencher| {
                 bencher.iter(|| {
                     pool.install(|| {
-                        let control = &mut ScanControl::default();
+                        let control = &mut Control::default();
                         ScanSession::start(memory.as_ref(), &regions, &query, &options, control)
                             .unwrap()
                             .count()

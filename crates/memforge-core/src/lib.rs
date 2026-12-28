@@ -8,16 +8,21 @@
 mod address;
 pub mod backend;
 mod capability;
+mod control;
 mod error;
 mod platform;
 mod process;
+pub mod reading;
 mod region;
 
 pub use address::{AddressRange, MemoryAddress, PointerWidth};
 pub use capability::{Capability, PlatformCapabilities, Support};
+pub use control::{CancellationToken, Control, Progress};
 pub use error::{Error, Result};
 pub use platform::{Platform, ProcessMemory};
 pub use process::{
     IdentityMatch, ProcessArchitecture, ProcessFilter, ProcessId, ProcessIdentity, ProcessInfo,
 };
-pub use region::{MemoryPermissions, MemoryRegion, MemoryState, MemoryType, RegionFilter};
+pub use region::{
+    MemoryPermissions, MemoryRegion, MemoryState, MemoryType, RegionChanges, RegionFilter,
+};

@@ -2,7 +2,10 @@
 
 use std::ops::Range;
 
-use memforge_core::{AddressRange, Error, MemoryAddress, MemoryRegion, ProcessMemory, Result};
+use crate::address::{AddressRange, MemoryAddress};
+use crate::error::{Error, Result};
+use crate::platform::ProcessMemory;
+use crate::region::MemoryRegion;
 
 /// Memory protection never changes within a page of this size. Systems with
 /// larger pages only cost a few extra attempts.
@@ -14,7 +17,7 @@ const PAGE: u64 = 4096;
 /// Memory can disappear between listing regions and reading them, so holes are
 /// expected. Errors other than unreadable memory, such as the process having
 /// exited, are returned.
-pub(crate) fn read_with_holes(
+pub fn read_with_holes(
     memory: &dyn ProcessMemory,
     address: MemoryAddress,
     buffer: &mut [u8],
@@ -47,7 +50,7 @@ pub(crate) fn read_with_holes(
 
 /// The readable regions as ranges, joining neighbours so that a value across
 /// the border of two regions is still found.
-pub(crate) fn readable_ranges(regions: &[MemoryRegion]) -> Result<Vec<AddressRange>> {
+pub fn readable_ranges(regions: &[MemoryRegion]) -> Result<Vec<AddressRange>> {
     let mut ranges: Vec<AddressRange> = regions
         .iter()
         .filter(|region| region.is_readable())
@@ -76,9 +79,8 @@ pub(crate) fn readable_ranges(regions: &[MemoryRegion]) -> Result<Vec<AddressRan
 
 #[cfg(test)]
 mod tests {
-    use memforge_core::MemoryPermissions;
-
     use super::*;
+    use crate::region::MemoryPermissions;
 
     fn region(start: u64, permissions: MemoryPermissions) -> MemoryRegion {
         let range = AddressRange::new(MemoryAddress::new(start), 0x1000).unwrap();

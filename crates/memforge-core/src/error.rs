@@ -46,6 +46,10 @@ pub enum Error {
         actual: ProcessIdentity,
     },
 
+    /// A file is damaged, or was not written by MemForge.
+    #[error("the file cannot be used: {0}")]
+    InvalidFile(String),
+
     /// The caller asked for the operation to stop.
     #[error("cancelled")]
     Cancelled,

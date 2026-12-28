@@ -10,10 +10,9 @@ use std::time::Duration;
 
 use common::FakeProcess;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use memforge_core::ProcessMemory;
+use memforge_core::{Control, ProcessMemory};
 use memforge_scanner::{
-    Comparison, MemoryDataType, Pattern, ScanControl, ScanOptions, ScanQuery, ScanSession, Value,
-    find_patterns,
+    Comparison, MemoryDataType, Pattern, ScanOptions, ScanQuery, ScanSession, Value, find_patterns,
 };
 
 const SIZE: usize = 64 << 20;
@@ -30,7 +29,7 @@ fn start(memory: &FakeProcess, data_type: MemoryDataType, comparison: Comparison
         &memory.regions().unwrap(),
         &ScanQuery::new(data_type, comparison),
         &ScanOptions::default(),
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
     .unwrap()
 }
@@ -90,7 +89,7 @@ fn typed_scans(criterion: &mut Criterion) {
                 || session.clone(),
                 |mut session| {
                     session
-                        .next(&memory, &Comparison::Unchanged, &mut ScanControl::default())
+                        .next(&memory, &Comparison::Unchanged, &mut Control::default())
                         .unwrap();
                     session
                 },
@@ -117,7 +116,7 @@ fn pattern_scan(criterion: &mut Criterion) {
                     &regions,
                     &patterns[..count],
                     &ScanOptions::default(),
-                    &mut ScanControl::default(),
+                    &mut Control::default(),
                 )
                 .unwrap()
                 .matches

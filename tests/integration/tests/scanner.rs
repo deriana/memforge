@@ -5,11 +5,10 @@
 mod common;
 
 use common::Fixture;
-use memforge_core::{Error, MemoryRegion, ProcessMemory};
+use memforge_core::{Control, Error, MemoryRegion, ProcessMemory};
 use memforge_integration_tests::BUFFER_LEN;
 use memforge_scanner::{
-    Comparison, MemoryDataType, Pattern, ScanControl, ScanOptions, ScanQuery, ScanSession, Value,
-    find_patterns,
+    Comparison, MemoryDataType, Pattern, ScanOptions, ScanQuery, ScanSession, Value, find_patterns,
 };
 
 const MARKER: i32 = 0x5EC2_E7A9;
@@ -38,14 +37,14 @@ fn start(
         regions,
         &ScanQuery::new(MemoryDataType::I32, comparison),
         &ScanOptions::default(),
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
     .unwrap()
 }
 
 fn next(session: &mut ScanSession, memory: &dyn ProcessMemory, comparison: Comparison) {
     session
-        .next(memory, &comparison, &mut ScanControl::default())
+        .next(memory, &comparison, &mut Control::default())
         .unwrap();
 }
 
@@ -109,7 +108,7 @@ fn a_pattern_is_found_in_the_whole_process() {
         &regions,
         &patterns,
         &ScanOptions::default(),
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
     .unwrap();
 
@@ -142,7 +141,7 @@ fn an_exit_between_two_scans_is_reported() {
     let count = session.count();
     fixture.stop();
     let error = session
-        .next(memory, &Comparison::Changed, &mut ScanControl::default())
+        .next(memory, &Comparison::Changed, &mut Control::default())
         .unwrap_err();
     assert!(matches!(error, Error::ProcessExited(_)), "{error:?}");
     assert_eq!(session.count(), count);

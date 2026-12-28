@@ -3,10 +3,10 @@
 mod common;
 
 use common::FakeProcess;
-use memforge_core::{Error, ProcessMemory, Result};
+use memforge_core::{CancellationToken, Control, Error, ProcessMemory, Progress, Result};
 use memforge_scanner::{
-    CancellationToken, Comparison, MemoryDataType, Pattern, PatternScan, ScanControl, ScanOptions,
-    ScanProgress, ScanQuery, ScanSession, Value, find_patterns,
+    Comparison, MemoryDataType, Pattern, PatternScan, ScanOptions, ScanQuery, ScanSession, Value,
+    find_patterns,
 };
 use proptest::prelude::*;
 
@@ -34,12 +34,12 @@ fn start(memory: &FakeProcess, query: ScanQuery) -> Result<ScanSession> {
         &memory.regions()?,
         &query,
         &options(),
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
 }
 
 fn next(session: &mut ScanSession, memory: &FakeProcess, comparison: Comparison) -> Result<()> {
-    session.next(memory, &comparison, &mut ScanControl::default())
+    session.next(memory, &comparison, &mut Control::default())
 }
 
 fn find(memory: &FakeProcess, patterns: &[&str], options: ScanOptions) -> PatternScan {
@@ -50,7 +50,7 @@ fn find(memory: &FakeProcess, patterns: &[&str], options: ScanOptions) -> Patter
         &regions,
         &patterns,
         &options,
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
     .unwrap()
 }
@@ -95,7 +95,7 @@ fn an_unknown_value_is_narrowed_down_without_losing_candidates() {
         &memory.regions().unwrap(),
         &i32_query(Comparison::Unknown),
         &options,
-        &mut ScanControl::default(),
+        &mut Control::default(),
     )
     .unwrap();
     assert_eq!(session.count(), 0x400);
@@ -176,13 +176,7 @@ fn limits_are_enforced_and_reported() {
     let memory = FakeProcess::new().map(0x1000, vec![0; 0x1000]);
     let regions = memory.regions().unwrap();
     let start = |query, options: ScanOptions| {
-        ScanSession::start(
-            &memory,
-            &regions,
-            &query,
-            &options,
-            &mut ScanControl::default(),
-        )
+        ScanSession::start(&memory, &regions, &query, &options, &mut Control::default())
     };
     let few = ScanOptions {
         max_matches: 10,
@@ -224,14 +218,14 @@ fn progress_grows_until_it_is_complete() {
     let memory = FakeProcess::new().map(0x1000, vec![0; 0x20_0000]);
     let regions = memory.regions().unwrap();
     for comparison in [exact(0), Comparison::Unknown] {
-        let mut reports: Vec<ScanProgress> = Vec::new();
+        let mut reports: Vec<Progress> = Vec::new();
         let mut record = |progress| reports.push(progress);
         let mut session = ScanSession::start(
             &memory,
             &regions,
             &i32_query(comparison),
             &options(),
-            &mut ScanControl::default().with_progress(&mut record),
+            &mut Control::default().with_progress(&mut record),
         )
         .unwrap();
         let first_scan = std::mem::take(&mut reports);
@@ -240,15 +234,15 @@ fn progress_grows_until_it_is_complete() {
             .next(
                 &memory,
                 &Comparison::Unchanged,
-                &mut ScanControl::default().with_progress(&mut record),
+                &mut Control::default().with_progress(&mut record),
             )
             .unwrap();
         for reports in [first_scan, reports] {
             assert!(!reports.is_empty());
-            assert!(reports.is_sorted_by_key(|report| (report.completed, report.matches)));
+            assert!(reports.is_sorted_by_key(|report| (report.completed, report.found)));
             let last = reports.last().unwrap();
             assert_eq!(last.completed, last.total);
-            assert_eq!(last.matches, 0x8_0000);
+            assert_eq!(last.found, 0x8_0000);
         }
     }
 }
@@ -268,7 +262,7 @@ fn cancelling_stops_early_and_keeps_the_results() {
         &regions,
         &i32_query(exact(1)),
         &options(),
-        &mut ScanControl::new(token.clone()).with_progress(&mut cancel),
+        &mut Control::new(token.clone()).with_progress(&mut cancel),
     )
     .unwrap_err();
     assert!(matches!(error, Error::Cancelled), "{error:?}");
@@ -280,14 +274,14 @@ fn cancelling_stops_early_and_keeps_the_results() {
         .next(
             &memory,
             &Comparison::Changed,
-            &mut ScanControl::new(token.clone()),
+            &mut Control::new(token.clone()),
         )
         .unwrap_err();
     assert!(matches!(error, Error::Cancelled), "{error:?}");
     assert_eq!((session.count(), session.stage()), (count, 1));
 
     let pattern = Pattern::exact(&[1]).unwrap();
-    let mut control = ScanControl::new(token);
+    let mut control = Control::new(token);
     let result = find_patterns(&memory, &regions, &[pattern], &options(), &mut control);
     assert!(matches!(result, Err(Error::Cancelled)));
 }
@@ -413,7 +407,7 @@ proptest! {
             ..ScanQuery::new(MemoryDataType::U16, first.clone())
         };
         let options = ScanOptions { chunk_size, ..ScanOptions::default() };
-        let control = &mut ScanControl::default();
+        let control = &mut Control::default();
         let regions = before.regions().unwrap();
         let mut session =
             ScanSession::start(&before, &regions, &query, &options, control).unwrap();
