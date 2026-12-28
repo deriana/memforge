@@ -1,9 +1,10 @@
 //! The search from a target back to the modules.
 //!
 //! It goes level by level. A level holds the places with a pointer that leads
-//! close to a place of the level before, and each place is only used in the
-//! first level it appears in. That rules out cycles and keeps the work in
-//! proportion to the number of pointers.
+//! close to a place of the level before. A place outside of the modules is only
+//! used in the first level it appears in. That rules out cycles and keeps the
+//! work in proportion to the number of pointers. A place in a module is the end
+//! of the search anyway, so it can be the base of short and of long paths.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -24,7 +25,8 @@ pub const MAX_DEPTH: usize = 10;
 /// Highest value of the offsets in [`PointerScanOptions`].
 pub const MAX_OFFSET: u64 = 1 << 24;
 
-/// Paths from one base that are kept, so that others get their turn.
+/// Paths of the same length from one base that are kept, so that others get their
+/// turn.
 const PATHS_PER_BASE: usize = 100;
 
 /// Limits of a pointer scan. The defaults suit interactive use.
@@ -177,7 +179,7 @@ impl Search<'_> {
         }];
         for depth in 1..=self.options.max_depth {
             let links = self.links_to(&levels[depth - 1], &mut remaining, control)?;
-            let level = group(links, &mut visited);
+            let level = group(links, &mut visited, self.layout);
             if level.entries.is_empty() {
                 break;
             }
@@ -331,9 +333,13 @@ fn follow(
     true
 }
 
-/// Makes a level of the places that no earlier level has.
-fn group(mut links: Vec<Link>, visited: &mut HashSet<u64>) -> Level {
-    links.retain(|link| !visited.contains(&link.address));
+/// Makes a level of the places that no earlier level has, and of all bases. A
+/// short path from a base is often there by chance, and must not hide the longer
+/// one that works after a restart.
+fn group(mut links: Vec<Link>, visited: &mut HashSet<u64>, layout: &Layout) -> Level {
+    links.retain(|link| {
+        !visited.contains(&link.address) || layout.is_static(MemoryAddress::new(link.address))
+    });
     let mut entries: Vec<Entry> = Vec::new();
     for (index, link) in links.iter().enumerate() {
         match entries.last_mut() {

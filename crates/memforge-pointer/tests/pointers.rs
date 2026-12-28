@@ -104,13 +104,29 @@ fn all_ways_are_found_but_no_cycles() {
             "other.so+0x10,0x18",
             "Game.exe+0x1040,0x20,0x18",
             "Game.exe+0x1040,0x28,0x8",
+            // The same base again, over other pointers.
+            "other.so+0x10,0x0,0x18",
+            "other.so+0x10,0x8,0x20,0x18",
+            "other.so+0x10,0x8,0x28,0x8",
         ]
     );
     let options = PointerScanOptions {
         module: Some("game".into()),
         ..PointerScanOptions::default()
     };
-    assert_eq!(paths(&program, &options), all[1..]);
+    assert_eq!(paths(&program, &options), all[1..3]);
+}
+
+#[test]
+fn a_short_path_does_not_hide_a_longer_one() {
+    let program = Program::new(0x1_0000);
+    // The object happens to be shortly before the target.
+    program.pointer(MODULE + 0x1040, HEAP + 0x1f00);
+    program.pointer(HEAP + 0x1f20, HEAP + 0x2000);
+    assert_eq!(
+        paths(&program, &PointerScanOptions::default()),
+        ["Game.exe+0x1040,0x118", "Game.exe+0x1040,0x20,0x18"]
+    );
 }
 
 #[test]
@@ -320,8 +336,6 @@ proptest! {
             let direct = |from: u64| (from..from + 3).contains(&target);
             if direct(*to) {
                 expected.push(format!("Game.exe+{base:#x},{:#x}", (target - to) * 8));
-                // Longer ways from the same place are left out.
-                continue;
             }
             for step in 0..3 {
                 let next = to + step;

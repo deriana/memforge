@@ -38,8 +38,9 @@ The search goes backwards from the target:
 3. The same is done for each place of a level, which gives the next one. A place
    in a module ends the search in that direction and is the base of a path.
 
-A place is only used in the first level that it appears in. This rules out
-circles, but it also means that a longer way through the same place is not found.
+A place outside of the modules is only used in the first level that it appears in.
+This rules out circles, but it also means that a longer way through the same place is
+not found. The base in a module can have short and long paths.
 At the end every path is followed once more, and those that no longer lead to
 the target are dropped.
 
@@ -52,7 +53,7 @@ An offset never leaves the memory without gaps that the pointer points into.
 | Depth | 5, at most 10 | Longer paths are not found |
 | Offset | 4 KiB forwards, 0 backwards, at most 16 MiB | |
 | Paths | 100,000 | The scan stops and says so |
-| Paths from the same base | 100 | The rest is left out, and the scan says so |
+| Paths of the same length from the same base | 100 | The rest is left out, and the scan says so |
 | Links between pointers | 10 million | The scan stops and says so |
 | Pointers | 50 million | The scan fails, as each takes up 16 bytes |
 
