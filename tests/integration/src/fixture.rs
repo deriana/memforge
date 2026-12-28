@@ -5,11 +5,26 @@
 //!
 //! - `set <offset> <byte>` changes one byte of the buffer.
 //! - `exit`, or the end of the input, ends the process.
+//!
+//! On Linux it lets every process of the same user read its memory. With the
+//! usual setting of Yama only its parent could, but the tests also run the
+//! `memforge` program next to it.
 
 use std::hint::black_box;
 use std::io::{BufRead, Write};
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn allow_reading() {
+    // SAFETY: this option takes one number and touches no memory. It fails
+    // without Yama, and then nothing needs to be allowed.
+    unsafe { libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY) };
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn allow_reading() {}
+
 fn main() {
+    allow_reading();
     let mut buffer = memforge_integration_tests::initial_contents();
     let mut out = std::io::stdout();
     let mut reply = |text: String| {

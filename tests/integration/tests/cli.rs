@@ -1,0 +1,248 @@
+//! Runs the `memforge` program against the fixture process.
+
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
+
+mod common;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use common::Fixture;
+use memforge_integration_tests::BUFFER_LEN;
+use serde_json::Value;
+
+/// `MEMFORGE_CLI` can point to a different build of the program.
+fn program() -> PathBuf {
+    std::env::var_os("MEMFORGE_CLI")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_memforge-under-test").into())
+        .into()
+}
+
+fn run_with(arguments: &[&str], input: &str) -> Output {
+    let mut child = Command::new(program())
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The program may end without reading its input.
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+/// The documents that a successful run printed.
+fn documents(arguments: &[&str], input: &str) -> Vec<Value> {
+    let output = run_with(&[&["--json"], arguments].concat(), input);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{arguments:?}: {errors}");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let mut document: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(document["schema"], 1);
+            document["data"].take()
+        })
+        .collect()
+}
+
+fn document(arguments: &[&str]) -> Value {
+    let mut documents = documents(arguments, "");
+    assert_eq!(documents.len(), 1);
+    documents.remove(0)
+}
+
+/// Exit code and kind of the error.
+fn failure(arguments: &[&str]) -> (i32, String) {
+    let output = run_with(&[&["--json"], arguments].concat(), "");
+    let document: Value = serde_json::from_slice(&output.stderr).unwrap();
+    let kind = document["error"]["kind"].as_str().unwrap().to_owned();
+    (output.status.code().unwrap(), kind)
+}
+
+#[test]
+fn processes_and_memory_are_shown() {
+    let fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    let listed = document(&["process", "list", "--filter", &pid]);
+    let entry = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|process| process["pid"] == fixture.pid().get())
+        .unwrap();
+    assert!(entry["name"].as_str().unwrap().contains("memforge"));
+
+    let inspected = document(&["process", "inspect", &pid]);
+    assert_eq!(inspected["access"]["allowed"], true);
+
+    let regions = document(&["memory", "regions", &pid, "--writable"]);
+    assert!(!regions.as_array().unwrap().is_empty());
+
+    let address = fixture.buffer.to_string();
+    let memory = document(&["memory", "read", &pid, &address, "--length", "4"]);
+    assert_eq!(memory[0]["bytes"], "00010203");
+    assert_eq!(memory[0]["address"], address);
+
+    let text = run_with(&["memory", "read", &pid, &address], "").stdout;
+    assert!(String::from_utf8(text).unwrap().contains("30 31 32"));
+    assert!(document(&["capabilities"])["capabilities"].is_array());
+}
+
+#[test]
+fn a_scan_is_narrowed_down_from_the_standard_input() {
+    let mut fixture = Fixture::start();
+    fixture.write(2000, &0x5EC2_E7A9i32.to_ne_bytes());
+    let pid = fixture.pid().to_string();
+    let arguments = ["scan", &pid, "0x5EC2E7A9", "--writable", "--interactive"];
+    let stages = documents(&arguments, "unchanged\n> 0\nchanged\nquit\n");
+    let expected = fixture.buffer.checked_add(2000).unwrap().to_string();
+    let counts: Vec<u64> = stages
+        .iter()
+        .map(|stage| stage["count"].as_u64().unwrap())
+        .collect();
+    assert_eq!(counts.len(), 4);
+    assert_eq!(counts[3], 0);
+    let results = stages[2]["results"].as_array().unwrap();
+    let found = results.iter().find(|result| result["address"] == *expected);
+    assert_eq!(found.unwrap()["value"], 0x5EC2_E7A9i32.to_string());
+
+    // An error must not go unnoticed in a script.
+    let output = run_with(&arguments, "nonsense\n");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_pattern_is_found() {
+    let mut fixture = Fixture::start();
+    fixture.write(4094, &[0xDE, 0xAD, 0x12, 0xEF]);
+    let pid = fixture.pid().to_string();
+    let found = document(&["scan", &pid, "-w", "--pattern", "DE AD ?? EF"]);
+    let expected = fixture.buffer.checked_add(4094).unwrap().to_string();
+    let results = found["results"].as_array().unwrap();
+    assert!(results.iter().any(|result| result["address"] == *expected));
+}
+
+#[test]
+fn snapshots_are_created_compared_and_exported() {
+    let mut fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (old, new, raw) = (path("old.mfsnap"), path("new.mfsnap"), path("raw.bin"));
+    let create = [
+        "snapshot",
+        "create",
+        &pid,
+        "--writable",
+        "--private",
+        "--output",
+    ];
+
+    // Without a terminal nobody can confirm.
+    let unconfirmed = failure(&[&create[..], &[&old]].concat());
+    assert_eq!(unconfirmed, (2, "invalid_input".into()));
+    assert!(!std::path::Path::new(&old).exists());
+
+    document(&[&create[..], &[&old, "--yes"]].concat());
+    fixture.write(1000, &[1, 2, 3]);
+    document(&[&create[..], &[&new, "--yes"]].concat());
+    assert_eq!(failure(&[&create[..], &[&new, "--yes"]].concat()).0, 1);
+
+    let range = format!("{}+{BUFFER_LEN}", fixture.buffer);
+    let result = document(&["snapshot", "compare", &old, &new, "--range", &range]);
+    assert_eq!(result["same_process"], true);
+    assert_eq!(result["bytes_changed"], 3);
+    assert_eq!(result["changes"][0]["new"], "010203");
+
+    let info = document(&["snapshot", "inspect", &old]);
+    assert_eq!(info["metadata"]["process"]["pid"], fixture.pid().get());
+
+    document(&["snapshot", "export", &old, &range, "--output", &raw]);
+    let expected = memforge_integration_tests::initial_contents();
+    assert_eq!(std::fs::read(&raw).unwrap(), expected);
+
+    let mut damaged = std::fs::read(&old).unwrap();
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 1;
+    std::fs::write(&old, damaged).unwrap();
+    assert_eq!(
+        failure(&["snapshot", "inspect", &old]),
+        (5, "invalid_file".into())
+    );
+}
+
+#[test]
+fn an_exit_ends_the_watch() {
+    let mut fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    let child = Command::new(program())
+        .args(["--json", "process", "watch", &pid, "--interval", "20"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = Guard(child);
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(child.0.stdout.take().unwrap()));
+    assert!(lines.next().unwrap().unwrap().contains("started"));
+    fixture.stop();
+    let last = lines.map(Result::unwrap).last().unwrap();
+    assert!(last.contains("exited"), "{last}");
+    assert!(child.0.wait().unwrap().success());
+}
+
+/// Ends the program even if the test fails.
+struct Guard(std::process::Child);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Elsewhere there is no simple way to send Ctrl+C to a single program.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_the_program() {
+    use std::io::{BufRead, BufReader};
+    let fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    // Watching is meant to be stopped, but waiting for a condition is not.
+    for (arguments, code) in [
+        (&["process", "watch", &pid][..], 0),
+        (&["scan", &pid, "1", "-w", "-i"], 130),
+    ] {
+        let child = Command::new(program())
+            .arg("--json")
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut child = Guard(child);
+        let mut output = BufReader::new(child.0.stdout.take().unwrap());
+        output.read_line(&mut String::new()).unwrap();
+        let interrupt = Command::new("kill")
+            .args(["-INT", &child.0.id().to_string()])
+            .status();
+        assert!(interrupt.unwrap().success());
+        assert_eq!(child.0.wait().unwrap().code(), Some(code), "{arguments:?}");
+    }
+}
+
+#[test]
+fn errors_have_their_own_exit_codes() {
+    let unused = u32::MAX.to_string();
+    let missing = failure(&["memory", "regions", &unused]);
+    assert_eq!(missing, (4, "process_not_found".into()));
+    assert_eq!(run_with(&["scan"], "").status.code(), Some(2));
+    assert_eq!(
+        run_with(&["scan", "1", "--type", "i128"], "").status.code(),
+        Some(2)
+    );
+    assert_eq!(run_with(&[], "").status.code(), Some(2));
+    assert!(run_with(&["--version"], "").status.success());
+}

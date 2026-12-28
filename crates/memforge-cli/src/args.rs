@@ -1,0 +1,267 @@
+//! Command line arguments.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+use memforge_app::{parse_range, parse_size};
+use memforge_core::{AddressRange, Error, MemoryAddress, ProcessId, RegionFilter};
+use memforge_scanner::{MemoryDataType, Pattern};
+
+/// Read-only process memory scanner and inspector.
+///
+/// Inspect only processes that you own or have permission to examine.
+#[derive(Debug, Parser)]
+#[command(name = "memforge", version, arg_required_else_help = true)]
+pub struct Arguments {
+    /// Print JSON for scripts, one document per line
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Show what happens internally; repeat for more detail
+    #[arg(short, long, global = true, action = clap::ArgAction::Count)]
+    pub verbose: u8,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Show what MemForge can do on this system
+    Capabilities,
+    /// List, inspect and watch processes
+    #[command(subcommand)]
+    Process(ProcessCommand),
+    /// Show the memory of a process
+    #[command(subcommand)]
+    Memory(MemoryCommand),
+    /// Search the memory of a process for values or byte patterns
+    Scan(ScanArguments),
+    /// Save memory to a file and compare such files
+    #[command(subcommand)]
+    Snapshot(SnapshotCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProcessCommand {
+    /// List running processes
+    List {
+        /// Only processes whose name or path contains TEXT, or whose pid is TEXT
+        #[arg(long, value_name = "TEXT")]
+        filter: Option<String>,
+        /// Only processes whose owner contains TEXT
+        #[arg(long, value_name = "TEXT")]
+        owner: Option<String>,
+    },
+    /// Show the details of a process and whether it can be inspected
+    Inspect {
+        /// Id of the process
+        #[arg(value_parser = parse_pid)]
+        pid: ProcessId,
+    },
+    /// Report when a process exits or its memory layout changes
+    Watch {
+        /// Id of the process
+        #[arg(value_parser = parse_pid)]
+        pid: ProcessId,
+        /// Time between two checks in milliseconds
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(10..))]
+        interval: u64,
+        /// Wait for the program to start again after it exited
+        #[arg(long)]
+        follow: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MemoryCommand {
+    /// List the memory regions of a process
+    Regions {
+        /// Id of the process
+        #[arg(value_parser = parse_pid)]
+        pid: ProcessId,
+        #[command(flatten)]
+        filter: RegionArguments,
+    },
+    /// Show memory as hexadecimal numbers
+    Read {
+        /// Id of the process
+        #[arg(value_parser = parse_pid)]
+        pid: ProcessId,
+        /// Decimal, or hexadecimal with 0x
+        #[arg(value_parser = parse_address)]
+        address: MemoryAddress,
+        /// Number of bytes, at most 1M
+        #[arg(long, default_value = "256", value_parser = parse_size)]
+        length: u64,
+    },
+}
+
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Conditions:
+  100, = 100      equal                 unknown      keep everything
+  > 5, >= 5       greater               increased    greater than before
+  < 5, <= 5       less                  decreased    less than before
+  1..10           both ends included    changed, unchanged
+
+Byte arrays (--type bytes) take a pattern such as \"48 8B ?? 0?\".
+
+With --interactive, further conditions are read from the standard input, one
+per line. `list` shows the results again and `quit` ends the scan.
+
+Examples:
+  memforge scan 1234 --type i32 100 --writable --interactive
+  memforge scan 1234 --type f32 \"99.5..100.5\"
+  memforge scan 1234 --pattern \"48 8B ?? ?? 89 45\"")]
+pub struct ScanArguments {
+    /// Id of the process
+    #[arg(value_parser = parse_pid)]
+    pub pid: ProcessId,
+    /// What to look for, see below
+    #[arg(default_value = "unknown", allow_hyphen_values = true)]
+    pub condition: String,
+    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64 or bytes
+    #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
+    pub data_type: MemoryDataType,
+    /// Look for a byte pattern; can be repeated
+    #[arg(long, value_name = "BYTES", value_parser = parse_pattern,
+          conflicts_with_all = ["condition", "data_type", "interactive", "alignment"])]
+    pub pattern: Vec<Pattern>,
+    /// Narrow the results down with further conditions
+    #[arg(short, long)]
+    pub interactive: bool,
+    /// Only addresses divisible by N [default: size of the type]
+    #[arg(long, value_name = "N")]
+    pub alignment: Option<u64>,
+    /// Number of results to print
+    #[arg(long, default_value_t = 100, value_name = "N")]
+    pub limit: usize,
+    #[command(flatten)]
+    pub filter: RegionArguments,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SnapshotCommand {
+    /// Copy memory of a process to a file
+    ///
+    /// The file can contain passwords and other secrets. It is not encrypted.
+    Create {
+        /// Id of the process
+        #[arg(value_parser = parse_pid)]
+        pid: ProcessId,
+        /// File to create [default: memforge-PID-TIME.mfsnap]
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Do not ask for confirmation
+        #[arg(short, long)]
+        yes: bool,
+        /// Replace the file if it exists
+        #[arg(long)]
+        force: bool,
+        /// Store the memory without compressing it
+        #[arg(long)]
+        no_compression: bool,
+        /// Refuse to copy more than this
+        #[arg(long, default_value = "1G", value_name = "SIZE", value_parser = parse_size)]
+        max_size: u64,
+        #[command(flatten)]
+        filter: RegionArguments,
+    },
+    /// Show the metadata of a snapshot and verify its integrity
+    Inspect {
+        file: PathBuf,
+        /// Also list the captured regions
+        #[arg(long)]
+        regions: bool,
+    },
+    /// Show the differences between two snapshots
+    Compare {
+        old: PathBuf,
+        new: PathBuf,
+        /// Only this part, as START..END or START+SIZE
+        #[arg(long, value_parser = parse_range)]
+        range: Option<AddressRange>,
+        /// Number of changes to print
+        #[arg(long, default_value_t = 100, value_name = "N")]
+        limit: usize,
+    },
+    /// Write a part of a snapshot to a file as raw bytes
+    Export {
+        file: PathBuf,
+        /// The part to export, as START..END or START+SIZE
+        #[arg(value_parser = parse_range)]
+        range: AddressRange,
+        /// File to create
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+        /// Replace the file if it exists
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// Conditions that a region has to meet, all of them if there are several.
+#[derive(Debug, Args)]
+#[command(next_help_heading = "Region filters")]
+pub struct RegionArguments {
+    /// Only readable regions
+    #[arg(short, long)]
+    readable: bool,
+    /// Only writable regions
+    #[arg(short, long)]
+    writable: bool,
+    /// Only executable regions
+    #[arg(short = 'x', long)]
+    executable: bool,
+    /// Only regions known not to be shared
+    #[arg(long)]
+    private: bool,
+    /// Only regions of a file or module
+    #[arg(long)]
+    module: bool,
+    /// Only regions whose name contains TEXT
+    #[arg(long, value_name = "TEXT")]
+    region: Option<String>,
+}
+
+impl From<RegionArguments> for RegionFilter {
+    fn from(arguments: RegionArguments) -> Self {
+        Self {
+            readable: arguments.readable,
+            writable: arguments.writable,
+            executable: arguments.executable,
+            private: arguments.private,
+            module: arguments.module,
+            name: arguments.region,
+        }
+    }
+}
+
+fn parse_pid(text: &str) -> Result<ProcessId, String> {
+    text.parse()
+        .map(ProcessId::new)
+        .map_err(|_| "a pid is a whole number".into())
+}
+
+fn parse_address(text: &str) -> Result<MemoryAddress, Error> {
+    text.parse()
+}
+
+fn parse_type(text: &str) -> Result<MemoryDataType, Error> {
+    text.parse()
+}
+
+fn parse_pattern(text: &str) -> Result<Pattern, Error> {
+    text.parse()
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    #[test]
+    fn arguments_are_consistent() {
+        super::Arguments::command().debug_assert();
+    }
+}

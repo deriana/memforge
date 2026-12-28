@@ -13,12 +13,24 @@ path = "src/fixture.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "memforge-under-test"
+path = "src/cli.rs"
+test = false
+bench = false
+
 [lib]
 bench = false
 
 [[bench]]
 name = "native"
 harness = false
+
+[dependencies]
+memforge-cli.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
@@ -27,6 +39,7 @@ memforge-platform.workspace = true
 memforge-scanner.workspace = true
 memforge-snapshot.workspace = true
 rayon.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]
