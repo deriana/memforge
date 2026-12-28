@@ -42,3 +42,13 @@ pub enum Error {
         source: io::Error,
     },
 }
+
+impl Error {
+    /// An OS call failed with `source` while trying to `operation`.
+    pub fn os(operation: impl Into<String>, source: io::Error) -> Self {
+        Self::Os {
+            operation: operation.into(),
+            source,
+        }
+    }
+}

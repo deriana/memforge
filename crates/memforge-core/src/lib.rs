@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod backend;
 mod capability;
 mod error;
 mod platform;
