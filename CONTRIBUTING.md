@@ -15,6 +15,9 @@ attach only to that. On macOS they need root:
 CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER=sudo cargo test --workspace
 ```
 
+Performance changes to the scanner need numbers from `cargo bench` before and
+after. The fixture and the benchmark data stay the same, so results compare.
+
 ## Commits
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):

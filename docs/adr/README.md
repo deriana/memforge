@@ -10,5 +10,6 @@ the old one is marked as superseded.
 | [0002: Handle-based backend contract](0002-handle-based-backend.md) | Accepted |
 | [0003: Addresses as checked integers](0003-addresses-as-checked-integers.md) | Accepted |
 | [0004: No BSD backend yet](0004-no-bsd-backend-yet.md) | Accepted |
+| [0005: Pattern search, chunk size and candidate storage](0005-scanner-algorithms.md) | Accepted |
 
 Still to be decided: the snapshot file format, in phase 5.

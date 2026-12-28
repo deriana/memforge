@@ -10,7 +10,7 @@ A crate is created in the phase that first needs it, as decided in
 | `memforge-core` | Domain model and backend contract | 2, done |
 | `memforge-platform` | Selects the backend for the current OS | 3, done |
 | `memforge-platform-*` | One backend per OS; the only place for FFI | 3, macOS untested |
-| `memforge-scanner` | Typed and pattern scans | 4 |
+| `memforge-scanner` | Typed and pattern scans | 4, done |
 | `memforge-snapshot` | Snapshot format and comparison | 5 |
 | `memforge-cli` | Command-line interface | 6 |
 | `memforge-tui` | Terminal interface | 7 |
@@ -56,6 +56,23 @@ and checks it after every read.
 Code that several backends need, such as reading page by page, is in
 `memforge_core::backend`. It contains no OS calls.
 
+## Scanner
+
+- `ScanSession` holds the state of a typed search. The first scan covers a list
+  of regions, and each further scan only looks at the remaining candidates.
+- `find_patterns` searches for any number of byte patterns in one pass.
+- Memory is read in chunks that overlap by one byte less than the size of a
+  value, so that a value across two chunks is found exactly once. Neighbouring
+  regions are joined for the same reason.
+- Chunks are processed in parallel, one batch at a time. That bounds the memory
+  in use and gives regular points to report progress and to cancel. Results
+  come in address order and do not depend on the number of threads.
+- Memory that cannot be read is skipped and counted. If the process exits, the
+  scan fails and the session keeps its earlier results.
+
+[ADR 0005](adr/0005-scanner-algorithms.md) holds the measurements behind the
+search algorithm, the chunk size and the way candidates are stored.
+
 ## Errors
 
 Backends translate OS errors into `memforge_core::Error`. Cases a user can act
@@ -73,4 +90,7 @@ subscriber, so nothing is shown until phase 6. Memory contents are never logged.
 - Unit tests sit next to the code. The parsers for `/proc` are plain functions
   and are tested on every OS.
 - `tests/integration` starts a fixture process with known memory contents and
-  runs the native backend against it. No other process is attached to.
+  runs the native backend and the scanner against it. Except for the benchmark,
+  which attaches to itself, no other process is attached to.
+- The scanner is also compared with testing every address one by one, on random
+  memory layouts.

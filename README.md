@@ -3,10 +3,11 @@
 A cross-platform, read-only process memory scanner and inspector written in
 Rust, for debugging and for learning how operating systems manage memory.
 
-> **Status: early development.** MemForge can list processes, list their memory
-> regions and read memory on Windows and Linux. The macOS backend is written but
-> untested. There is no scanner and no command-line program yet. See the
-> [roadmap](docs/roadmap.md) for what is done and what comes next.
+> **Status: early development.** The libraries can list processes and their
+> memory regions, and search memory for values and byte patterns, on Windows and
+> Linux. The macOS backend is written but untested. There is no command-line
+> program yet. See the [roadmap](docs/roadmap.md) for what is done and what comes
+> next.
 
 ## Goals
 
@@ -42,6 +43,7 @@ cargo run -p memforge-platform --example inspect -- <PID>  # memory regions
 | `crates/memforge-core` | Processes, addresses, regions, capabilities and the backend contract. No OS code and no `unsafe`. |
 | `crates/memforge-platform` | Selects the backend for the current OS |
 | `crates/memforge-platform-windows`, `-linux`, `-macos` | The backends |
+| `crates/memforge-scanner` | Typed scans over several stages and byte pattern search |
 | `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 

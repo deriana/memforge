@@ -13,3 +13,6 @@ the project uses [Semantic Versioning](https://semver.org).
 - Backends for Windows and Linux: process listing, memory regions and reading.
 - A backend for macOS, which has not been tested yet.
 - Explicit errors on systems without a backend.
+- `memforge-scanner`: scans for typed values that are narrowed down step by
+  step, and search for byte patterns with wildcards. Scans run in parallel,
+  report progress and can be cancelled.
