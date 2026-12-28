@@ -19,7 +19,10 @@ and open `target/release/memforge-gui`. Save your work in the other program firs
    press `Enter`. Repeat this until a few matches remain. The buttons "gone up",
    "gone down", "changed" and "stayed the same" help with a number that is not shown.
 4. **Change it.** Choose a match, type the new value and press `Enter`. "Undo" puts
-   the old value back. "Freeze" keeps the value, even if the program changes it.
+   the old value back.
+5. **Keep it.** Tick "Freeze" next to a match, and the value stays as it is: MemForge
+   looks at it ten times a second and puts it back if the program has changed it.
+   Untick it to let the value go. "Change and freeze" does both steps at once.
 
 If nothing is found, the window offers to search for the same number as a decimal
 number, because many programs calculate with fractions. It then accepts what the
@@ -33,6 +36,9 @@ stands out in color.
 - The number field also takes the [conditions](cli.md#finding-a-value) of the
   command line, such as `> 100` or `10..20`.
 - Only writable memory is searched, and the first 100 matches are shown.
+- A frozen number does not go up either, so untick it before you want to earn more.
+- Below the matches is a list of all frozen values, even after another search. It shows how
+  often each was put back, and its boxes pause them.
 - Frozen values are let go when you choose another program or close the window.
 - "Show protected ones too" lists programs that the system does not let MemForge
   look into. Opening one usually fails.

@@ -525,24 +525,44 @@ impl App {
             });
     }
 
+    /// What a listed match holds now.
+    fn current(&self, address: MemoryAddress) -> Option<Value> {
+        let mut matches = self.matches.iter();
+        let found = matches.find(|found| found.address == address)?;
+        let live = self.live(found).and_then(|watch| watch.current);
+        Some(live.unwrap_or_else(|| found.value.clone()))
+    }
+
+    /// Keeps a match at what it is now, or lets it go.
+    pub fn toggle(&mut self, address: MemoryAddress, frozen: bool) {
+        let Some(value) = self.current(address) else {
+            return;
+        };
+        if frozen {
+            self.keep(address, value);
+        } else if let Some(entry) = self.frozen_at(address, value.data_type()) {
+            self.unfreeze(&entry);
+            self.inform("Not frozen anymore.");
+        }
+    }
+
     /// Keeps the selected match at what was typed in, or at what it is now.
     pub fn freeze(&mut self) {
         if self.new_value.trim().is_empty()
-            && let Some(found) = self
-                .matches
-                .iter()
-                .find(|found| Some(found.address) == self.selected)
+            && let Some(current) = self.selected.and_then(|address| self.current(address))
         {
-            let current = self.live(found).and_then(|watch| watch.current);
-            self.new_value = current.unwrap_or_else(|| found.value.clone()).to_string();
+            self.new_value = current.to_string();
         }
-        let Some((address, value)) = self.wanted() else {
-            return;
-        };
+        if let Some((address, value)) = self.wanted() {
+            self.keep(address, value);
+        }
+    }
+
+    fn keep(&mut self, address: MemoryAddress, value: Value) {
         let Some(process) = self.identity() else {
             return;
         };
-        let text = format!("Frozen at {value}.");
+        let text = format!("Frozen at {value}. If the program changes it, it is put back.");
         let result = match self.frozen_at(address, value.data_type()) {
             Some(entry) => self
                 .freezer

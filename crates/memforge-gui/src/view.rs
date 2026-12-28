@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, CentralPanel, ComboBox, Context, Key, Layout, ProgressBar, Response, RichText,
-    ScrollArea, TextEdit, TextStyle, TopBottomPanel, Ui,
+    self, Align, CentralPanel, Checkbox, ComboBox, Context, Key, Layout, ProgressBar, Response,
+    RichText, ScrollArea, TextEdit, TextStyle, TopBottomPanel, Ui,
 };
 use memforge_app::printable;
 use memforge_core::{MemoryDataType, Value};
@@ -297,6 +297,12 @@ fn matches(app: &mut App, ui: &mut Ui) {
         ui.small(format!("The first {MAX_SHOWN} of them:"));
     }
     let mut chosen = None;
+    let mut toggled = None;
+    let is_running = app
+        .target
+        .as_ref()
+        .is_some_and(|target| target.is_running());
+    let frozen = app.frozen();
     let height = ui.spacing().interact_size.y;
     ScrollArea::vertical().auto_shrink(false).show_rows(
         ui,
@@ -318,14 +324,36 @@ fn matches(app: &mut App, ui: &mut Ui) {
                         // It moves together with the program, so it stands out.
                         text = text.strong().color(ui.visuals().warn_fg_color);
                     }
-                    let is_selected = app.selected == Some(found.address);
-                    if ui.selectable_label(is_selected, text).clicked() {
-                        chosen = Some(found.address);
-                    }
+                    let mut is_frozen = frozen.iter().any(|entry| {
+                        entry.enabled
+                            && entry.address == found.address
+                            && entry.value.data_type() == found.value.data_type()
+                    });
+                    ui.horizontal(|ui| {
+                        let freeze = Checkbox::new(&mut is_frozen, "Freeze");
+                        let freeze = ui.add_enabled(is_running, freeze);
+                        if freeze
+                            .on_hover_text(
+                                "Keeps the value as it is, even if the program changes it",
+                            )
+                            .changed()
+                        {
+                            toggled = Some((found.address, is_frozen));
+                        }
+                        ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+                            let is_selected = app.selected == Some(found.address);
+                            if ui.selectable_label(is_selected, text).clicked() {
+                                chosen = Some(found.address);
+                            }
+                        });
+                    });
                 }
             });
         },
     );
+    if let Some((address, frozen)) = toggled {
+        app.toggle(address, frozen);
+    }
     if chosen.is_some() {
         app.selected = chosen;
         app.focus = Some(Focus::NewValue);
@@ -356,9 +384,9 @@ fn change(app: &mut App, context: &Context) {
                     if ui.button("Change").clicked() || entered(&field, ui) {
                         app.change();
                     }
-                    let freeze = ui.button("Freeze");
+                    let freeze = ui.button("Change and freeze");
                     if freeze
-                        .on_hover_text("Keeps the value, even if the program changes it")
+                        .on_hover_text("Also keeps the new value, even if the program changes it")
                         .clicked()
                     {
                         app.freeze();
@@ -416,8 +444,17 @@ fn frozen(app: &mut App, context: &Context) {
                     if ui.button("Remove").clicked() {
                         app.unfreeze(entry);
                     }
-                    if let FreezeStatus::Failed(reason) = &entry.status {
-                        ui.colored_label(ui.visuals().error_fg_color, printable(reason));
+                    match &entry.status {
+                        FreezeStatus::Failed(reason) => {
+                            ui.colored_label(ui.visuals().error_fg_color, printable(reason));
+                        }
+                        FreezeStatus::Off => {
+                            ui.weak("paused");
+                        }
+                        FreezeStatus::Holding if entry.writes > 0 => {
+                            ui.weak(format!("put back {} times", grouped(entry.writes)));
+                        }
+                        _ => {}
                     }
                 });
             }

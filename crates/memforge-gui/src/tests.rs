@@ -172,7 +172,7 @@ fn a_number_is_found_changed_and_frozen() {
     assert_eq!(window.value(0x1010), 120);
     assert!(window.find("Undo").is_none());
 
-    window.click("Freeze");
+    window.click("Change and freeze");
     window.see("Frozen values");
     window.wait_for(0x1010, 9999);
     window.memory.write(0x1010, &5i32.to_ne_bytes());
@@ -183,6 +183,34 @@ fn a_number_is_found_changed_and_frozen() {
     window.see("Frozen values");
     window.click("Remove");
     window.frame(Vec::new());
+    window.memory.write(0x1010, &5i32.to_ne_bytes());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(window.value(0x1010), 5);
+}
+
+#[test]
+fn a_match_is_frozen_and_let_go_with_its_box() {
+    let mut window = Window::open();
+    window.memory.write(0x1010, &900i32.to_ne_bytes());
+    window.click("app   (7)");
+    window.see("1. Find the number");
+    window.type_in("900");
+    window.enter();
+    window.see("3. Change it: 1 match");
+    // It is kept at what it is by now, not at what was found.
+    window.memory.write(0x1010, &850i32.to_ne_bytes());
+    window.see("850");
+    window.click("Freeze");
+    window.see("Frozen at 850");
+    for spent in [1i32, 849] {
+        window.memory.write(0x1010, &(850 - spent).to_ne_bytes());
+        window.wait_for(0x1010, 850);
+    }
+    window.see("put back 2 times");
+
+    window.click("Freeze");
+    window.see("Not frozen anymore.");
+    assert!(window.find("Frozen values").is_none());
     window.memory.write(0x1010, &5i32.to_ne_bytes());
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(window.value(0x1010), 5);
