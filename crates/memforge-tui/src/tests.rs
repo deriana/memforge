@@ -144,6 +144,65 @@ fn memory_is_shown_as_bytes() {
     session.press(KeyCode::Esc);
     session.enter("x");
     session.shows(&["0 regions, only executable"]);
+    session.enter("xo");
+    session.shows(&["2 regions, only rw-"]);
+    session.enter("o");
+    assert!(!session.screen().contains(", only"));
+}
+
+#[test]
+fn memory_is_edited_without_a_scan() {
+    let mut session = Session::with_memory(program(0x10000, 0x50000));
+    session.enter("2g0x50000\n");
+    session.shows(&["Error: no process is attached"]);
+    session.enter("1\ngnowhere\n");
+    session.shows(&["Error: invalid input"]);
+    session.enter("ggame+0x5000\n");
+    session.shows(&["Error: invalid input", "leads nowhere"]);
+    session.enter("ggame+0x10,0x8\n");
+    session.waits_for(&[
+        "0x000000050108, rw-",
+        "Value:     128 (i32)",
+        "i8 -128",
+        "not changed since",
+    ]);
+    // One line up and back again, and to the byte behind it.
+    for key in [KeyCode::Up, KeyCode::Down, KeyCode::Right] {
+        session.press(key);
+        session.app.wait();
+    }
+    session.waits_for(&["0x000000050109, rw-", "Value:     0 (i32)"]);
+    session.press(KeyCode::Left);
+    session.memory.write(0x50108, &64i32.to_ne_bytes());
+    session.waits_for(&["Value:     64 (i32)", " 40 00 00 00"]);
+    session.memory.write(0x50108, &65i32.to_ne_bytes());
+    session.waits_for(&["Value:     65 (i32)", "the process changed it"]);
+
+    session.enter("w-2\n");
+    session.shows(&["Change memory", "from 65 to -2"]);
+    session.enter("y");
+    assert_eq!(session.value(0x50108), -2);
+    session.waits_for(&["you changed it from 65 to -2", "fe ff ff ff", "i8 -2"]);
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains("you changed it from 65 to -2"), "{screen}");
+    session.memory.write(0x50108, &1i32.to_ne_bytes());
+    session.waits_for(&["but the process has replaced it"]);
+    session.enter("tw70000\n");
+    session.shows(&["This changes the u32", "from 1 to 70000"]);
+    session.enter("nT");
+    session.shows(&["(i32)"]);
+
+    session.enter("f5\ny");
+    session.waits_for(&["frozen at", "holding"]);
+    session.enter("mp");
+    assert_eq!(session.app.screen, Screen::Pointers);
+    session.shows(&["1 of 1 paths lead to 0x000000050108"]);
+    session.enter("6");
+    session.waits_for(&["1 watched values"]);
+    session.enter("agame+0x10,0x8 u8\n");
+    session.waits_for(&["2 watched values", "u8"]);
+    session.enter("1x2");
+    session.shows(&["0 regions"]);
 }
 
 #[test]
@@ -515,7 +574,14 @@ fn every_screen_fits_every_size() {
         "not implemented by this backend",
     ]);
     session.enter("9 ");
-    session.shows(&["Scan only writable memory", "off"]);
+    session.shows(&["Scan only writable memory", "off", "4.0 KiB"]);
+    session.press(KeyCode::End);
+    session.press(KeyCode::Up);
+    session.enter(" ");
+    session.shows(&["8.0 KiB"]);
+    session.press(KeyCode::Left);
+    session.press(KeyCode::Left);
+    session.shows(&["2.0 KiB"]);
     session.enter("q");
     assert!(session.app.quit);
 }

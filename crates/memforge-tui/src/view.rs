@@ -6,7 +6,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use memforge_app::{format_protection, format_size, format_timestamp, hex_line, printable};
-use memforge_core::{IdentityMatch, MemoryAddress, MemoryRegion, Support};
+use memforge_core::{IdentityMatch, MemoryAddress, MemoryDataType, Support, Value};
 use memforge_freeze::{FreezeEntry, FreezeStatus};
 use memforge_monitor::{Watch, WatchStatus};
 use memforge_snapshot::SnapshotComparison;
@@ -16,7 +16,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Gauge, Paragraph, Row, Table, Tabs, Wrap};
 
-use crate::app::{App, Field, HexView, Pending, PendingWrite, Screen};
+use crate::app::{App, Field, Pending, PendingWrite, Screen};
 use crate::list::Selection;
 
 /// Below this width, columns that matter less are left out.
@@ -136,12 +136,12 @@ const HELP: &str = "\
 1-9, Tab      switch between screens
 Arrows, PgUp, PgDn, Home, End   move
 /             filter the list
-Esc           cancel the running operation, or go back
-q, Ctrl+C     quit
+Esc           cancel the running operation, or go back; q quits
 
 Processes     Enter attach, x detach, s sort, r refresh
-Memory        Enter show bytes, toggle filters with r w x p m,
-              c change the protection, u restore it
+Memory        Enter edit, g go to an address or a pointer path,
+              r w x p m o filter, c change the protection, u restore it
+Editor        Arrows, t type, w change, f freeze, m monitor, p pointers
 Scanner       t type, e condition, s scan, n new, Enter bytes,
               w change, f freeze or m monitor it, p find pointers to it
 Freeze        Space on or off, a all, e change value, i interval, d remove
@@ -200,9 +200,11 @@ fn key_hints(app: &App) -> &'static str {
     }
     match app.screen {
         Screen::Processes => "Enter attach  x detach  / filter  s sort  r refresh  ? help  q quit",
-        Screen::Memory if app.memory.hex.is_some() => "Up Down PgUp PgDn move  Esc back  ? help",
+        Screen::Memory if app.memory.editor.is_some() => {
+            "Arrows move  g go to  t type  w change  f freeze  m monitor  p paths  Esc back"
+        }
         Screen::Memory => {
-            "Enter bytes  / filter  r w x p m filters  c protection  u restore  ? help"
+            "Enter edit  g go to  / filter  r w x p m o only  c protect  u restore  ? help"
         }
         Screen::Scanner => {
             "e edit  t type  s scan  n new  w change  f freeze  m monitor  p pointers  ? help"
@@ -213,7 +215,7 @@ fn key_hints(app: &App) -> &'static str {
         Screen::Snapshots if app.snapshots.comparison.is_some() => "Up Down move  Esc back  ? help",
         Screen::Snapshots => "c create  Enter verify  b base  d compare  r refresh  ? help  q quit",
         Screen::Capabilities => "? help  q quit",
-        Screen::Settings => "Space change  ? help  q quit",
+        Screen::Settings => "Left Right Space change  ? help  q quit",
     }
 }
 
@@ -364,9 +366,8 @@ fn processes(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn memory(frame: &mut Frame, area: Rect, app: &mut App) {
-    if let Some(hex) = &app.memory.hex {
-        bytes(frame, area, hex, &app.memory.shown);
-        return;
+    if app.memory.editor.is_some() {
+        return editor(frame, area, app);
     }
     let editing = app.field == Some(Field::RegionFilter);
     let list = &mut app.memory;
@@ -387,6 +388,12 @@ fn memory(frame: &mut Frame, area: Rect, app: &mut App) {
     }
     if editing || !list.text.is_empty() {
         title += &format!(", filter: {}", input(&list.text, editing));
+    }
+    if let Some(permissions) = list.filter.permissions {
+        title += &format!(", only {permissions}");
+    }
+    if app.field == Some(Field::Place) {
+        title = format!("Go to: {}", input(&list.input, true));
     }
     if app.field == Some(Field::Protection) {
         title += &format!(", new protection: {}", input(&list.protection, true));
@@ -443,20 +450,103 @@ fn memory(frame: &mut Frame, area: Rect, app: &mut App) {
     );
 }
 
-fn bytes(frame: &mut Frame, area: Rect, hex: &HexView, regions: &[MemoryRegion]) {
-    let region = regions
-        .iter()
-        .find(|region| region.range.contains(hex.address));
-    let mut title = format!("Bytes at {}", hex.address);
-    if let Some(name) = region.and_then(MemoryRegion::name) {
-        title += &format!(" in {}", printable(name));
+fn editor(frame: &mut Frame, area: Rect, app: &mut App) {
+    let watch = app.edited();
+    // Without the panel at least some bytes fit.
+    let details = if area.height >= 10 { 6 } else { 0 };
+    let [panel, area] =
+        Layout::vertical([Constraint::Length(details), Constraint::Min(3)]).areas(area);
+    let current = watch.as_ref().and_then(|watch| watch.current.clone());
+    if let (Some(editor), Some(value)) = (&mut app.memory.editor, &current) {
+        editor.rows = usize::from(area.height.saturating_sub(2));
+        editor.update(editor.cursor, &value.to_bytes());
     }
-    let lines: Vec<Line> = (0..hex.address.get().wrapping_neg())
+    let Some(editor) = &app.memory.editor else {
+        return;
+    };
+    let mut regions = app.memory.shown.iter();
+    let mut place = editor.cursor.to_string();
+    let region = regions.find(|region| region.range.contains(editor.cursor));
+    if let Some(region) = region {
+        place += &format!(", {}", format_protection(region));
+        if let Some(name) = region.name() {
+            place += &format!(", {}", printable(name));
+        }
+    }
+    let typed = match app.field {
+        Some(Field::Place) => "Go to:    ",
+        Some(Field::EditedValue) => "New value:",
+        Some(Field::EditedFreeze) => "Freeze at:",
+        _ => "",
+    };
+    let value = current.as_ref().map(ToString::to_string);
+    let value = value.unwrap_or_else(|| match &watch {
+        Some(watch) if watch.status != WatchStatus::Starting => watch.status.to_string(),
+        _ => editor
+            .decode(editor.data_type)
+            .map_or_else(|| "-".into(), |value| value.to_string()),
+    });
+    let others = [
+        MemoryDataType::I8,
+        MemoryDataType::I16,
+        MemoryDataType::I32,
+        MemoryDataType::F32,
+        MemoryDataType::I64,
+        MemoryDataType::F64,
+    ];
+    let others = others
+        .into_iter()
+        .filter(|data_type| *data_type != editor.data_type)
+        .filter_map(|data_type| {
+            // Plain numbers can have hundreds of digits.
+            let value = match editor.decode(data_type)? {
+                Value::F32(value) => format!("{value:.4e}"),
+                Value::F64(value) => format!("{value:.4e}"),
+                value => value.to_string(),
+            };
+            Some(format!("{data_type} {value}"))
+        });
+    let others: Vec<String> = others.collect();
+    let lines = vec![
+        Line::from(format!("Value:     {value} ({})", editor.data_type)),
+        Line::from(format!("Also:      {}", others.join("  "))),
+        Line::from(format!("Status:    {}", edit_status(app, watch.as_ref()))),
+        if typed.is_empty() {
+            Line::default()
+        } else {
+            Line::from(format!("{typed} {}", input(&app.memory.input, true)))
+        },
+    ];
+    let block = Block::bordered().title(place);
+    frame.render_widget(Paragraph::new(lines).block(block), panel);
+
+    let title = format!("Bytes at {}", editor.address);
+    let cursor = editor.cursor.offset_from(editor.address).unwrap_or(0) as usize;
+    let marked = cursor..cursor + editor.len();
+    let lines: Vec<Line> = (0..editor.address.get().wrapping_neg())
         .step_by(16)
-        .zip(hex.bytes.chunks(16))
+        .zip(editor.bytes.chunks(16))
         .map(|(offset, bytes)| {
-            let address = MemoryAddress::new(hex.address.get() + offset);
-            Line::from(hex_line(address, bytes))
+            let address = MemoryAddress::new(editor.address.get() + offset);
+            let line = hex_line(address, bytes);
+            let first = offset as usize;
+            let start = marked.start.max(first);
+            let end = marked.end.min(first + bytes.len());
+            if start >= end {
+                return Line::from(line);
+            }
+            // Two digits and a space for each byte. The line is ASCII.
+            let numbers = address.to_string().len() + 2;
+            let (start, end) = (
+                numbers + (start - first) * 3,
+                numbers + (end - first) * 3 - 1,
+            );
+            let selected = Style::new().add_modifier(Modifier::REVERSED);
+            Line::from(vec![
+                Span::raw(line[..start].to_owned()),
+                Span::styled(line[start..end].to_owned(), selected),
+                Span::raw(line[end..].to_owned()),
+            ])
         })
         .collect();
     // Without borders at the sides a line fits 80 columns.
@@ -464,6 +554,46 @@ fn bytes(frame: &mut Frame, area: Rect, hex: &HexView, regions: &[MemoryRegion])
         .borders(Borders::TOP | Borders::BOTTOM)
         .title(title);
     frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// Whether the value under the cursor was changed, and by whom.
+fn edit_status(app: &App, watch: Option<&Watch>) -> String {
+    let Some(editor) = &app.memory.editor else {
+        return String::new();
+    };
+    let entries = app.freeze.engine.entries();
+    let frozen = entries
+        .iter()
+        .find(|entry| entry.enabled && entry.address == editor.cursor);
+    if let Some(entry) = frozen {
+        return format!("frozen at {}, {}", entry.value, entry.status);
+    }
+    let current = watch.and_then(|watch| watch.current.as_ref());
+    let written = editor.written.as_ref();
+    let same_type = |write: &&PendingWrite| {
+        write.address == editor.cursor && write.new.data_type() == editor.data_type
+    };
+    if let Some(write) = written.filter(same_type) {
+        let old = write.old.as_ref();
+        let old = old.map_or_else(|| "an unknown value".into(), ToString::to_string);
+        let end = match current {
+            Some(current) if current.to_bytes() != write.new.to_bytes() => {
+                ", but the process has replaced it"
+            }
+            _ => "",
+        };
+        return format!("you changed it from {old} to {}{end}", write.new);
+    }
+    match watch {
+        Some(watch) if watch.changes > 0 => {
+            let time = watch.changed.map(timestamp).unwrap_or_default();
+            format!(
+                "the process changed it {} times, last {time}",
+                watch.changes
+            )
+        }
+        _ => "not changed since you selected it".into(),
+    }
 }
 
 fn scanner(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -923,8 +1053,8 @@ fn capabilities(frame: &mut Frame, area: Rect, app: &App) {
 fn settings(frame: &mut Frame, area: Rect, app: &mut App) {
     let entries = app.settings.entries();
     let row = |index: usize| {
-        let (name, enabled) = entries[index];
-        [name.into(), if enabled { "on" } else { "off" }.into()]
+        let (name, value) = &entries[index];
+        [(*name).into(), value.clone()]
     };
     let title = "Settings, until MemForge is closed".to_owned();
     let widths = [Constraint::Length(30), Constraint::Fill(1)];

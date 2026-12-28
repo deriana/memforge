@@ -1,5 +1,7 @@
 //! State of the interface and its reaction to keys.
 
+mod editor;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use memforge_app::{
     SnapshotFile, WatchEvent, Watcher, default_snapshot_name, format_size, list_snapshots,
-    load_paths, paths_file_name, read_bytes, save_paths, save_snapshot, selected_bytes,
+    load_paths, parse_location, paths_file_name, save_paths, save_snapshot, selected_bytes,
 };
 use memforge_core::{
     CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion, Platform,
@@ -33,13 +35,14 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::list::Selection;
 use crate::task::{Message, Task};
+pub use editor::Editor;
 
 /// Results that are listed. All of them are kept for the next scan.
 const SHOWN_RESULTS: usize = 1000;
 
-/// Bytes in the memory view, and how far a page scrolls.
-const HEX_BYTES: usize = 1024;
-const HEX_PAGE: u64 = 256;
+/// Choices for the limits of the pointer scan. The command line takes any number.
+const POINTER_DEPTHS: [usize; 7] = [1, 2, 3, 4, 5, 6, 7];
+const POINTER_OFFSETS: [u64; 7] = [256, 512, 1024, 2048, 4096, 8192, 16384];
 
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -118,6 +121,12 @@ pub enum Field {
     FrozenValue,
     Interval,
     Protection,
+    /// An address or a pointer path to go to.
+    Place,
+    /// What the value in the editor is to be changed to.
+    EditedValue,
+    /// What it is to be kept at.
+    EditedFreeze,
     /// A place to watch, with its type if that is not the one of the scanner.
     WatchPlace,
     WatchName,
@@ -193,12 +202,6 @@ impl Drop for Target {
     }
 }
 
-/// Bytes of the attached process, starting at `address`.
-pub struct HexView {
-    pub address: MemoryAddress,
-    pub bytes: Vec<Option<u8>>,
-}
-
 #[derive(Default)]
 pub struct Memory {
     all: Vec<MemoryRegion>,
@@ -206,7 +209,10 @@ pub struct Memory {
     pub text: String,
     pub filter: RegionFilter,
     pub selection: Selection,
-    pub hex: Option<HexView>,
+    /// Covers the list of regions while it is open.
+    pub editor: Option<Editor>,
+    /// What is being typed for the editor.
+    pub input: String,
     /// The protection that is being typed.
     pub protection: String,
     /// Memory whose protection is changed at the moment.
@@ -284,28 +290,49 @@ pub struct Settings {
     pub compress: bool,
     pub watch: bool,
     pub color: bool,
+    /// Limits of the pointer scan.
+    pub pointer_depth: usize,
+    pub pointer_offset: u64,
+    pub pointers_everywhere: bool,
     pub selection: Selection,
 }
 
 impl Settings {
-    pub fn entries(&self) -> [(&'static str, bool); 4] {
+    pub fn entries(&self) -> [(&'static str, String); 7] {
+        let switch = |on| if on { "on" } else { "off" }.to_owned();
         [
-            ("Scan only writable memory", self.writable_only),
-            ("Compress snapshots", self.compress),
-            ("Watch the attached process", self.watch),
-            ("Use colors", self.color),
+            ("Scan only writable memory", switch(self.writable_only)),
+            ("Compress snapshots", switch(self.compress)),
+            ("Watch the attached process", switch(self.watch)),
+            ("Use colors", switch(self.color)),
+            ("Longest pointer path", self.pointer_depth.to_string()),
+            ("Largest pointer offset", format_size(self.pointer_offset)),
+            (
+                "Find pointers in all memory",
+                switch(self.pointers_everywhere),
+            ),
         ]
     }
 
-    fn toggle(&mut self) {
+    /// Changes the selected setting to the next or the previous value.
+    fn change(&mut self, back: bool) {
         let setting = match self.selection.index {
             0 => &mut self.writable_only,
             1 => &mut self.compress,
             2 => &mut self.watch,
-            _ => &mut self.color,
+            3 => &mut self.color,
+            4 => return neighbour(&mut self.pointer_depth, &POINTER_DEPTHS, back),
+            5 => return neighbour(&mut self.pointer_offset, &POINTER_OFFSETS, back),
+            _ => &mut self.pointers_everywhere,
         };
         *setting = !*setting;
     }
+}
+
+fn neighbour<T: Copy + PartialEq>(value: &mut T, choices: &[T], back: bool) {
+    let current = choices.iter().position(|choice| choice == value);
+    let step = if back { choices.len() - 1 } else { 1 };
+    *value = choices[(current.unwrap_or(0) + step) % choices.len()];
 }
 
 /// What waits for the user to agree.
@@ -356,6 +383,9 @@ pub struct App {
     pub freeze: Freeze,
     pub pointers: Pointers,
     pub monitor: Watches,
+    /// Follows the value in the editor. It has its own monitor, so that this one
+    /// is not listed.
+    edited: Monitor,
     pub snapshots: Snapshots,
     pub settings: Settings,
 }
@@ -392,12 +422,16 @@ impl App {
             freeze: Freeze::default(),
             pointers: Pointers::default(),
             monitor: Watches::default(),
+            edited: Monitor::new(),
             snapshots: Snapshots::default(),
             settings: Settings {
                 writable_only: true,
                 compress: true,
                 watch: true,
                 color,
+                pointer_depth: PointerScanOptions::default().max_depth,
+                pointer_offset: PointerScanOptions::default().max_offset,
+                pointers_everywhere: false,
                 selection: Selection::default(),
             },
         }
@@ -553,8 +587,8 @@ impl App {
     fn back(&mut self) {
         if let Some(task) = &self.task {
             task.token.cancel();
-        } else if self.screen == Screen::Memory && self.memory.hex.is_some() {
-            self.memory.hex = None;
+        } else if self.screen == Screen::Memory && self.memory.editor.is_some() {
+            self.close_editor();
         } else if self.screen == Screen::Snapshots && self.snapshots.comparison.is_some() {
             self.snapshots.comparison = None;
         } else {
@@ -569,6 +603,7 @@ impl App {
             Field::Condition => &mut self.scanner.condition,
             Field::NewValue => &mut self.scanner.new_value,
             Field::Protection => &mut self.memory.protection,
+            Field::Place | Field::EditedValue | Field::EditedFreeze => &mut self.memory.input,
             Field::FreezeValue | Field::FrozenValue | Field::Interval => &mut self.freeze.input,
             Field::WatchPlace | Field::WatchName | Field::WatchGroup | Field::WatchInterval => {
                 &mut self.monitor.input
@@ -588,6 +623,9 @@ impl App {
                     Field::FrozenValue => self.propose_refreeze(),
                     Field::Interval => self.set_interval(),
                     Field::Protection => self.plan_protection(),
+                    Field::Place => self.go_to_place(),
+                    Field::EditedValue => self.propose_edit(false),
+                    Field::EditedFreeze => self.propose_edit(true),
                     Field::WatchPlace => self.watch_place(),
                     Field::WatchName | Field::WatchGroup | Field::WatchInterval => {
                         self.edit_watch(field);
@@ -674,7 +712,7 @@ impl App {
                 watch: CancellationToken::new(),
             });
             app.memory.all = regions;
-            app.memory.hex = None;
+            app.close_editor();
             app.memory.selection = Selection::default();
             app.memory.update();
             // Values and results of another process mean nothing here.
@@ -704,6 +742,7 @@ impl App {
         self.pointers.forget_targets();
         // Late news about the process are now out of date.
         self.target_number += 1;
+        self.close_editor();
         self.memory = Memory::default();
         self.scanner.session = None;
         self.scanner.results.clear();
@@ -772,20 +811,8 @@ impl App {
     // Memory
 
     fn memory_key(&mut self, key: KeyCode) {
-        if let Some(hex) = &self.memory.hex {
-            let address = hex.address.get();
-            let next = match key {
-                KeyCode::Up => address.saturating_sub(16),
-                KeyCode::Down => address.saturating_add(16),
-                KeyCode::PageUp => address.saturating_sub(HEX_PAGE),
-                KeyCode::PageDown => address.saturating_add(HEX_PAGE),
-                _ => return,
-            };
-            // Holding a key down is faster than reading, which is fine.
-            if self.task.is_none() {
-                self.show_bytes(MemoryAddress::new(next));
-            }
-            return;
+        if self.memory.editor.is_some() {
+            return self.editor_key(key);
         }
         let memory = &mut self.memory;
         if memory.selection.key(key, memory.shown.len()) {
@@ -801,6 +828,15 @@ impl App {
                 }
             }
             KeyCode::Char('u') => self.restore_selected(),
+            KeyCode::Char('g') => return self.ask_for_place(),
+            // Only regions with the same protection as the selected one.
+            KeyCode::Char('o') => {
+                let selected = memory.shown.get(memory.selection.index);
+                memory.filter.permissions = match memory.filter.permissions {
+                    Some(_) => None,
+                    None => selected.map(|region| region.permissions),
+                };
+            }
             KeyCode::Char('r') => toggle(&mut memory.filter.readable),
             KeyCode::Char('w') => toggle(&mut memory.filter.writable),
             KeyCode::Char('x') => toggle(&mut memory.filter.executable),
@@ -809,7 +845,7 @@ impl App {
             KeyCode::Enter => {
                 let selected = memory.shown.get(memory.selection.index);
                 if let Some(start) = selected.map(|region| region.range.start()) {
-                    self.show_bytes(start);
+                    self.edit(start, self.scanner.data_type);
                 }
             }
             _ => {}
@@ -911,22 +947,6 @@ impl App {
         }
     }
 
-    fn show_bytes(&mut self, address: MemoryAddress) {
-        let Some(memory) = self.attached() else {
-            return;
-        };
-        self.start(
-            "reading memory",
-            move |_| read_bytes(memory.as_ref(), address, HEX_BYTES),
-            move |app, result| {
-                if let Some(bytes) = app.check(result) {
-                    app.memory.hex = Some(HexView { address, bytes });
-                    app.screen = Screen::Memory;
-                }
-            },
-        );
-    }
-
     // Scanner
 
     fn scanner_key(&mut self, key: KeyCode) {
@@ -977,7 +997,7 @@ impl App {
             KeyCode::Enter => {
                 let selected = scanner.results.get(scanner.selection.index);
                 if let Some(address) = selected.map(|result| result.address) {
-                    self.show_bytes(address);
+                    self.edit(address, self.scanner.data_type);
                 }
             }
             _ => {}
@@ -1063,7 +1083,7 @@ impl App {
         };
         let identity = memory.process().identity();
         let platform = self.platform.clone();
-        let PendingWrite { address, new, .. } = write;
+        let PendingWrite { address, old, new } = write;
         let bytes = new.to_bytes();
         let work = move |_: &mut memforge_core::Control| {
             // The attached process stays open without the right to write.
@@ -1077,7 +1097,7 @@ impl App {
             let current = match report.verification {
                 Verification::Confirmed => {
                     app.inform(format!("changed {address} to {new}"));
-                    Some(new)
+                    Some(new.clone())
                 }
                 Verification::Different(bytes) => {
                     app.error("the process replaced the new value right away");
@@ -1088,6 +1108,12 @@ impl App {
                     None
                 }
             };
+            if let Some(editor) = &mut app.memory.editor {
+                if let Some(current) = &current {
+                    editor.update(address, &current.to_bytes());
+                }
+                editor.written = Some(PendingWrite { address, old, new });
+            }
             let results = &mut app.scanner.results;
             let shown = results.iter_mut().find(|result| result.address == address);
             if let (Some(shown), Some(current)) = (shown, current) {
@@ -1192,15 +1218,20 @@ impl App {
         let Some(memory) = self.attached() else {
             return;
         };
+        let options = PointerScanOptions {
+            max_depth: self.settings.pointer_depth,
+            max_offset: self.settings.pointer_offset,
+            ..PointerScanOptions::default()
+        };
+        let writable = !self.settings.pointers_everywhere;
         let work = move |control: &mut memforge_core::Control| {
             let memory = memory.as_ref();
             let layout = Layout::new(memory)?;
             let filter = RegionFilter {
-                writable: true,
+                writable,
                 ..RegionFilter::default()
             };
             let regions = memforge_app::regions(memory, &filter)?;
-            let options = PointerScanOptions::default();
             let found = scan_pointers(memory, &layout, &regions, target, &options, control)?;
             let resolutions = check_paths(memory, &layout, &found.paths, control)?;
             Ok((found, resolutions))
@@ -1248,7 +1279,7 @@ impl App {
                     .and_then(|(_, resolution)| resolution.as_ref())
                     .and_then(Resolution::target);
                 match target {
-                    Some(target) => self.show_bytes(target),
+                    Some(target) => self.edit(target, self.scanner.data_type),
                     None => self.error("this path leads nowhere; r follows all of them again"),
                 }
             }
@@ -1364,18 +1395,12 @@ impl App {
 
     /// Adds the place that was typed.
     fn watch_place(&mut self) {
-        let mut words = self.monitor.input.split_whitespace();
-        let (address, data_type) = (words.next().unwrap_or_default(), words.next());
-        let parsed = address.parse().and_then(|address| {
-            let data_type = data_type.map_or(Ok(self.scanner.data_type), str::parse)?;
-            Ok((address, data_type))
-        });
-        if let Some((address, data_type)) = self.check(parsed) {
-            self.watch(
-                address,
-                data_type,
-                data_type.width().unwrap_or(WATCHED_BYTES),
-            );
+        let parsed = parse_watch(&self.monitor.input, self.scanner.data_type);
+        if let Some((location, data_type)) = self.check(parsed) {
+            let len = data_type.width().unwrap_or(WATCHED_BYTES);
+            self.at_place(location, move |app, address| {
+                app.watch(address, data_type, len);
+            });
         }
     }
 
@@ -1409,7 +1434,7 @@ impl App {
                 self.check(removed);
                 return;
             }
-            KeyCode::Enter => return self.show_bytes(watch.address),
+            KeyCode::Enter => return self.edit(watch.address, watch.data_type),
             _ => return,
         };
         self.monitor.input = input;
@@ -1591,9 +1616,23 @@ impl App {
         if self.settings.selection.key(key, count) {
             return;
         }
-        if matches!(key, KeyCode::Enter | KeyCode::Char(' ')) {
-            self.settings.toggle();
+        match key {
+            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right => self.settings.change(false),
+            KeyCode::Left => self.settings.change(true),
+            _ => {}
         }
+    }
+}
+
+/// Parses an address or a pointer path, with a type behind it if it is not
+/// `default`.
+fn parse_watch(text: &str, default: MemoryDataType) -> Result<(PointerPath, MemoryDataType)> {
+    let text = text.trim();
+    // The names of modules can contain spaces, too.
+    let is_type = |word: &str| !word.contains(['+', ',']) && word.parse::<MemoryAddress>().is_err();
+    match text.rsplit_once(char::is_whitespace) {
+        Some((place, word)) if is_type(word) => Ok((parse_location(place)?, word.parse()?)),
+        _ => Ok((parse_location(text)?, default)),
     }
 }
 
