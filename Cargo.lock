@@ -708,6 +708,7 @@ version = "0.1.0"
 dependencies = [
  "memforge-core",
  "memforge-pointer",
+ "memforge-scanner",
  "memforge-snapshot",
  "tempfile",
 ]

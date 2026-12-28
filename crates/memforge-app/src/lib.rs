@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod pointers;
+mod results;
 mod snapshots;
 mod text;
 mod watch;
@@ -10,6 +11,7 @@ mod watch;
 pub use pointers::{
     load_paths, load_snapshot, locate, open_process, parse_location, paths_file_name, save_paths,
 };
+pub use results::{load_results, results_file_name, save_results};
 pub use snapshots::{
     SnapshotFile, default_snapshot_name, list_snapshots, save_snapshot, selected_bytes,
 };

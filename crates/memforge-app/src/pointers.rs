@@ -63,14 +63,18 @@ pub fn locate(memory: &dyn ProcessMemory, location: &PointerPath) -> Result<Memo
 
 /// The name of the list for a program, so that the next run finds it.
 pub fn paths_file_name(process: &str) -> String {
-    let name: String = process
+    format!("{}.pointers.txt", file_name(process))
+}
+
+/// The name of a process without anything that has a meaning in paths.
+pub(crate) fn file_name(process: &str) -> String {
+    process
         .chars()
         .map(|letter| match letter {
             letter if letter.is_alphanumeric() || " ._-".contains(letter) => letter,
             _ => '_',
         })
-        .collect();
-    format!("{name}.pointers.txt")
+        .collect()
 }
 
 pub fn save_paths(path: &Path, paths: &[PointerPath], overwrite: bool) -> Result<()> {

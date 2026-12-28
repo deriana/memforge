@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 memforge-core.workspace = true
 memforge-pointer.workspace = true
+memforge-scanner.workspace = true
 memforge-snapshot.workspace = true
 
 [dev-dependencies]
