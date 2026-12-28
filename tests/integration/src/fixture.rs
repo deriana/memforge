@@ -7,12 +7,24 @@
 //! - `set <offset> <byte>` changes one byte of the buffer.
 //! - `exit`, or the end of the input, ends the process.
 //!
+//! A variable of the program points to an object on the heap, which points to the
+//! buffer. The pointer scan has to find this path.
+//!
 //! On Linux it lets every process of the same user access its memory. With the
 //! usual setting of Yama only its parent could, but the tests also run the
 //! `memforge` program next to it.
 
 use std::hint::black_box;
 use std::io::{BufRead, Write};
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+struct Holder {
+    _name: [usize; 4],
+    _buffer: *const u8,
+}
+
+static HOLDER: AtomicPtr<Holder> = AtomicPtr::new(null_mut());
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn allow_access() {
@@ -27,6 +39,13 @@ fn allow_access() {}
 fn main() {
     allow_access();
     let mut buffer = memforge_integration_tests::initial_contents();
+    let holder = Box::new(Holder {
+        _name: [0; 4],
+        _buffer: buffer.as_ptr(),
+    });
+    // It stays there until the process ends.
+    HOLDER.store(Box::leak(holder), Ordering::SeqCst);
+    black_box(&HOLDER);
     let mut out = std::io::stdout();
     let mut reply = |text: String| {
         writeln!(out, "{text}")

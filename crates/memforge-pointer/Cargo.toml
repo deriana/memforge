@@ -1,0 +1,25 @@
+[package]
+name = "memforge-pointer"
+description = "Finds and follows pointer paths in process memory for MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+memforge-core.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "pointers"
+harness = false
+
+[lints]
+workspace = true

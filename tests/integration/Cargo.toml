@@ -37,6 +37,7 @@ criterion.workspace = true
 memforge-core.workspace = true
 memforge-memory.workspace = true
 memforge-platform.workspace = true
+memforge-pointer.workspace = true
 memforge-protection.workspace = true
 memforge-scanner.workspace = true
 memforge-snapshot.workspace = true

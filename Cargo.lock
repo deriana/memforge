@@ -757,6 +757,7 @@ dependencies = [
  "memforge-core",
  "memforge-memory",
  "memforge-platform",
+ "memforge-pointer",
  "memforge-protection",
  "memforge-scanner",
  "memforge-snapshot",
@@ -809,6 +810,16 @@ dependencies = [
  "memforge-core",
  "tracing",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "memforge-pointer"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "memforge-core",
+ "proptest",
+ "rayon",
 ]
 
 [[package]]

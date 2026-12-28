@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 use memforge_core::{
-    AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, ProcessId, ProcessInfo,
-    ProcessMemory, Result,
+    AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryType,
+    ProcessArchitecture, ProcessId, ProcessInfo, ProcessMemory, Result,
 };
 
 const PAGE: u64 = 0x1000;
@@ -20,6 +20,8 @@ pub struct FakeProcess {
     protection: RwLock<BTreeMap<u64, MemoryPermissions>>,
     /// A page whose protection cannot be changed.
     locked: RwLock<Option<u64>>,
+    /// Files behind mappings, by the start of the mapping.
+    modules: RwLock<BTreeMap<u64, String>>,
 }
 
 #[allow(dead_code)] // each test and benchmark uses a part of it
@@ -32,6 +34,7 @@ impl FakeProcess {
         Self {
             info: ProcessInfo {
                 start_time: Some(start_time),
+                architecture: Some(ProcessArchitecture::X86_64),
                 ..ProcessInfo::new(ProcessId::new(7), "fake")
             },
             segments: RwLock::default(),
@@ -39,6 +42,7 @@ impl FakeProcess {
             delay: RwLock::default(),
             protection: RwLock::default(),
             locked: RwLock::default(),
+            modules: RwLock::default(),
         }
     }
 
@@ -50,6 +54,11 @@ impl FakeProcess {
             .unwrap()
             .sort_by_key(|(base, _)| *base);
         self
+    }
+
+    /// Makes a mapping part of a program or library.
+    pub fn name_module(&self, address: u64, path: &str) {
+        self.modules.write().unwrap().insert(address, path.into());
     }
 
     pub fn write(&self, address: u64, bytes: &[u8]) {
@@ -126,6 +135,7 @@ impl ProcessMemory for FakeProcess {
 
     fn regions(&self) -> Result<Vec<MemoryRegion>> {
         let protection = self.protection.read().unwrap();
+        let modules = self.modules.read().unwrap();
         let mut regions: Vec<MemoryRegion> = Vec::new();
         for (base, data) in self.segments.read().unwrap().iter() {
             let end = base + data.len() as u64;
@@ -144,7 +154,12 @@ impl ProcessMemory for FakeProcess {
                 let next = next.min(end);
                 let range = AddressRange::new(MemoryAddress::new(start), next - start)?;
                 let permissions = own.unwrap_or(MemoryPermissions::READ_WRITE);
-                regions.push(MemoryRegion::new(range, permissions));
+                let mut region = MemoryRegion::new(range, permissions);
+                if let Some(path) = modules.get(base) {
+                    region.memory_type = MemoryType::Image;
+                    region.backing = Some(path.clone());
+                }
+                regions.push(region);
                 start = next;
             }
         }
