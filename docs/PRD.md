@@ -1,135 +1,170 @@
 # MEMFORGE
+## Product Requirements Document (PRD)
+### Cross-Platform Process Memory Editor, Scanner & Inspector
 
-## Product Requirements Document (PRD) & Engineering Specification
-
-> **Note:** this document was delivered in two parts. Part 1 ends partway
-> through section 3.3 and part 2 starts at section 3.4, so the end of section
-> 3.3 is missing.
-
-**Project Name:** MemForge\
-**Tagline:** Cross-Platform Process Memory Scanner & Inspector\
-**Category:** Systems Programming / Operating Systems / Memory Inspection\
-**Primary Language:** Rust\
-**Project Type:** Open-Source Developer Tool\
-**Interface:** CLI + TUI\
-**License:** MIT\
-**Development Approach:** Modular, Test-Driven, Platform-Agnostic Core
+**Project Name:** MemForge  
+**Version:** 2.0  
+**Project Type:** Open-Source Systems Programming Tool  
+**Primary Language:** Rust  
+**Interface:** CLI + TUI  
+**License:** MIT  
+**Target Platforms:** Windows, Linux, macOS, BSD  
+**Architecture:** Modular, Cross-Platform, Platform-Agnostic Core
 
 ---
 
-# 1. PROJECT VISION
+# 1. PROJECT OVERVIEW
 
-Build MemForge, a lightweight, high-performance, cross-platform process memory inspection tool written entirely in Rust.
+## 1.1 Description
 
-MemForge is inspired by the underlying technical concepts of tools such as Cheat Engine, but focuses on systems engineering, operating system internals, virtual memory inspection, binary data analysis, and application debugging.
+MemForge is a high-performance, cross-platform process memory inspection and manipulation toolkit written in Rust.
 
-The application should provide developers with an interface to:
+The project is inspired by the core technical capabilities of Cheat Engine, focusing on virtual memory inspection, value scanning, memory modification, pointer analysis, memory protection management, and real-time value monitoring.
 
-- Enumerate running processes.
-- Inspect process memory regions.
-- Understand virtual address space layouts.
-- Search byte patterns and primitive data types.
-- Perform multi-stage memory searches.
-- Compare memory snapshots.
-- Inspect memory permissions.
-- Analyze changes in memory over time.
-- Export memory inspection results.
+MemForge aims to provide a modular developer-oriented environment for understanding and interacting with process memory.
 
-The system must be designed for legitimate debugging, educational experimentation, and authorized process inspection.
+The application should support:
 
-**Core engineering objective:** Build a genuinely portable memory inspection engine without coupling the scanning engine to any particular operating system.
+- Process enumeration and attachment.
+- Virtual memory region inspection.
+- Multi-stage value scanning.
+- Array of Bytes scanning.
+- Memory reading and writing.
+- Value freezing.
+- Memory protection inspection and management.
+- Pointer scanning and pointer path resolution.
+- Memory snapshots and comparisons.
+- Real-time memory monitoring.
+- Cross-platform native operating system integration.
 
-# 2. PLATFORM REQUIREMENTS
+The application is intended for authorized debugging, reverse engineering, educational systems programming, and controlled experimentation with processes owned by the user or explicitly authorized for inspection.
 
-Cross-platform support is a fundamental requirement, not a future enhancement.
+## 1.2 Project Objectives
 
-The architecture must support the following operating systems:
+1. Build a functional memory manipulation engine using Rust.
+2. Support multiple operating systems through native platform backends.
+3. Separate scanning, writing, freezing, and pointer analysis into independent subsystems.
+4. Provide an efficient and responsive CLI/TUI.
+5. Maintain memory safety and process stability.
+6. Provide accurate platform capability detection.
+7. Minimize unnecessary dependencies and abstractions.
 
-## Tier 1 — Primary Platforms
+## 1.3 Product Philosophy
 
-- Windows 10 and Windows 11 (x86_64, ARM64 where supported).
-- Linux (x86_64, ARM64).
-- macOS (Intel x86_64 and Apple Silicon ARM64).
+MemForge follows these principles:
 
-## Tier 2 — Extended Platforms
+- Performance without sacrificing correctness.
+- Cross-platform architecture without pretending OS APIs are identical.
+- Explicit permissions and capability reporting.
+- Modular feature development.
+- Readable and maintainable Rust code.
+- No unnecessary abstraction.
+- No hidden operations or silent privilege escalation.
 
-- FreeBSD (x86_64, ARM64 where supported).
-- OpenBSD (where operating system APIs permit).
+---
+
+# 2. PLATFORM SUPPORT
+
+Cross-platform support is a primary architectural requirement.
+
+## 2.1 Primary Platforms
+
+| Operating System | Architecture |
+|---|---|
+| Windows 10/11 | x86_64, ARM64 |
+| Linux | x86_64, ARM64 |
+| macOS | x86_64, ARM64 |
+
+## 2.2 Extended Platforms
+
+- FreeBSD.
+- OpenBSD.
 - NetBSD.
-- Android (ARM64, with platform restrictions).
-- Other Unix-like operating systems where compatible APIs exist.
 
-Do not promise identical functionality across all operating systems.
+Android may be considered as a separate future target because its application sandbox and process permissions differ significantly from desktop operating systems.
 
-Instead, implement a capability-based architecture.
+## 2.3 Platform Capability Matrix
 
-Every platform must expose its supported capabilities through a common interface.
-
-For example:
+Every backend must independently declare its capabilities.
 
 | Capability | Windows | Linux | macOS | BSD |
 |---|---|---|---|---|
-| Process enumeration | Native API | /proc | libproc | Native API |
-| Memory mapping inspection | VirtualQueryEx | /proc/maps | Mach VM APIs | Native API |
-| Memory reading | ReadProcessMemory | process_vm_readv | Mach APIs | Native API |
-| Memory writing | Restricted | Restricted | Restricted | Restricted |
-| Memory protection inspection | Native API | /proc/maps | Mach VM APIs | Native API |
-| Snapshot comparison | Core | Core | Core | Core |
-| Pattern scanning | Core | Core | Core | Core |
+| Process enumeration | Required | Required | Required | Target |
+| Memory inspection | Required | Required | Required | Target |
+| Memory reading | Required | Required | Required | Target |
+| Memory writing | Required | Required | Restricted | Target |
+| Value freezing | Required | Required | Restricted | Target |
+| Protection inspection | Required | Required | Required | Target |
+| Protection modification | Required | Required | Restricted | Target |
+| Pointer scanning | Core-dependent | Core-dependent | Core-dependent | Core-dependent |
 
-This table represents architectural targets, not guaranteed API availability. Validate each implementation against actual OS permissions and API limitations.
+These are implementation targets, not guarantees of unrestricted access.
 
-# 3. PRODUCT REQUIREMENTS DOCUMENT
+Unsupported operations must be reported accurately.
+
+---
+
+# 3. FUNCTIONAL REQUIREMENTS
 
 ## 3.1 Process Management
 
-The application must provide:
+Implement process discovery and management.
 
-- Process enumeration.
-- PID and process name.
-- Executable path when accessible.
-- Architecture identification.
-- Process owner information when accessible.
-- Process filtering and searching.
-- Process selection.
-- Process attachment and detachment.
-- Process access capability reporting.
+Features:
 
-Processes that cannot be inspected must display an explicit permission or capability error.
+- Enumerate running processes.
+- Display PID.
+- Display process name.
+- Display executable path when accessible.
+- Display process architecture.
+- Display process owner when accessible.
+- Filter and search processes.
+- Attach to selected processes.
+- Detach from processes.
+- Detect process termination.
+- Track process identity to handle PID reuse.
+
+Process attachment must maintain a valid process handle or equivalent platform resource.
+
+Display access permissions and supported capabilities before enabling operations.
 
 ## 3.2 Memory Region Inspector
 
-Provide a memory mapping inspector.
+Implement a virtual memory region browser.
 
-Each region should expose:
+Each memory region should expose:
 
 - Base address.
 - Region size.
 - End address.
+- Current protection.
+- Original or allocation protection when available.
 - Memory state.
 - Memory type.
-- Read permission.
-- Write permission.
-- Execute permission.
-- Shared/private status when available.
-- Backing file or mapped module when available.
+- Readable status.
+- Writable status.
+- Executable status.
+- Private/shared classification.
+- Backing module or file when available.
 
-Support filtering by:
+Filtering:
 
-- Readable regions.
-- Writable regions.
-- Executable regions.
-- Read-write regions.
-- Private mappings.
-- Module-associated mappings.
+- Read-only.
+- Read-write.
+- Execute.
+- Read-execute.
+- Read-write-execute.
+- Private memory.
+- Mapped memory.
+- Module-associated memory.
 
-Do not assume that all memory mappings are readable or stable.
+The inspector must handle changing mappings and inaccessible regions.
 
 ## 3.3 Memory Scanner
 
-Implement a reusable scanning engine.
+Implement a multi-stage memory scanning engine.
 
-Supported data types:
+### Supported Data Types
 
 - Int8 / UInt8.
 - Int16 / UInt16.
@@ -137,50 +172,55 @@ Supported data types:
 - Int64 / UInt64.
 - Float32.
 - Float64.
-- Raw byte arrays.
+- Pointer-sized integers.
+- Array of Bytes.
+- Custom byte sequences.
 
-Supported comparison operations:
+### Supported Scan Operations
 
-- Exact value.
-- Greater than.
-- Less than.
-- Greater than or equal.
-- Less than or equal.
-- Unknown initial value.
-- Increased value.
-- Decreased value.
-- Changed value.
-- Unchanged value.
-- Between two values.
+- Exact Value.
+- Greater Than.
+- Less Than.
+- Greater Than or Equal.
+- Less Than or Equal.
+- Between.
+- Unknown Initial Value.
+- Increased Value.
+- Decreased Value.
+- Increased By.
+- Decreased By.
+- Changed Value.
+- Unchanged Value.
 
-Support first-stage and subsequent snapshot
+### Scan Workflow
 
-> *The rest of section 3.3 is missing from the source.*
+Implement:
 
----
+1. First Scan.
+2. Next Scan.
+3. Refine Results.
+4. Clear Results.
+5. Save Results.
+6. Load Previous Results.
 
-# MEMFORGE — PRD CONTINUATION
-## Part 2: Functional Requirements, Architecture, Engineering & Implementation
+### Technical Requirements
 
-**Repository:** `D:\coding\memforge`  
-**Project:** MemForge  
-**Language:** Rust  
-**Interface:** CLI + TUI  
-**Target Platforms:** Windows, Linux, macOS, BSD, Android (extended support)
+- Endianness awareness.
+- Architecture-aware pointer sizes.
+- Alignment configuration.
+- Floating-point tolerance.
+- Chunk-based scanning.
+- Boundary-safe scanning.
+- Parallel execution.
+- Cancellation support.
+- Progress reporting.
+- Bounded memory usage.
 
----
+Scanning must use the selected process's actual readable memory regions.
 
-# 3.4 Memory Pattern Scanner
+## 3.4 Array of Bytes Scanner
 
-Implement a byte-pattern scanning subsystem.
-
-### Supported Patterns
-
-- Exact hexadecimal byte sequences.
-- Wildcard bytes (`??`).
-- Partial wildcard patterns.
-- Multiple pattern matching.
-- Pattern matching across chunk boundaries.
+Provide hexadecimal byte-pattern scanning.
 
 Example:
 
@@ -188,898 +228,799 @@ Example:
 48 8B ?? ?? 89 45
 ```
 
-### Requirements
-
-- Implement efficient pattern matching.
-- Avoid unnecessary buffer allocations.
-- Support large memory regions.
-- Correctly handle chunk boundaries.
-- Provide match addresses and offsets.
-- Support cancellation.
-- Report scan progress.
-
-Evaluate algorithms such as:
-- Boyer-Moore-Horspool.
-- SIMD-assisted matching.
-- Standard optimized byte-window scanning.
-
-Do not implement complex algorithms without benchmarking evidence.
-
----
-
-# 3.5 Memory Snapshot System
-
-Create a snapshot subsystem for persistent memory inspection.
-
-### Snapshot Operations
-
-- Create snapshot.
-- Load snapshot.
-- Compare snapshots.
-- Export snapshot.
-- Validate snapshot integrity.
-- Inspect snapshot metadata.
-
-### Snapshot Metadata
-
-Each snapshot should contain:
-
-```text
-SnapshotMetadata
-├── format_version
-├── timestamp
-├── process_id
-├── process_name
-├── process_architecture
-├── operating_system
-├── target_metadata
-├── captured_regions
-└── integrity_hash
-```
-
-### Comparison Capabilities
-
-- Detect changed bytes.
-- Detect unchanged bytes.
-- Detect added memory mappings.
-- Detect removed memory mappings.
-- Compare selected regions.
-- Generate comparison summaries.
-
-### Storage Requirements
-
-- Versioned binary format.
-- Bounded memory usage.
-- Optional compression.
-- Integrity verification.
-- Corrupted snapshot detection.
-- Backward compatibility strategy.
-
-Evaluate CBOR, MessagePack, and custom binary serialization.
-
-Document the format decision in an ADR.
-
----
-
-# 3.6 Process Monitoring
-
-Provide a process monitoring subsystem.
-
 Features:
 
+- Exact bytes.
+- Wildcards.
+- Partial wildcards.
+- Multiple patterns.
+- Cross-chunk matching.
+- Match address reporting.
+- Match offset reporting.
+
+Evaluate efficient algorithms such as Boyer-Moore-Horspool.
+
+Avoid unnecessary allocations and benchmark alternative implementations.
+
+## 3.5 Memory Writing Engine
+
+Implement controlled memory modification capabilities.
+
+Memory writing must be a dedicated subsystem separate from memory scanning.
+
+### Features
+
+- Write typed values.
+- Write raw byte arrays.
+- Write integer values.
+- Write floating-point values.
+- Write pointer-sized values.
+- Write to selected addresses.
+- Validate target memory ranges.
+- Validate process identity.
+- Report write failures.
+- Verify written values when readable.
+
+### Supported Data Types
+
+- Int8 / UInt8.
+- Int16 / UInt16.
+- Int32 / UInt32.
+- Int64 / UInt64.
+- Float32.
+- Float64.
+- Pointer-sized values.
+- Raw bytes.
+
+### Requirements
+
+- Check process access permissions.
+- Validate address arithmetic.
+- Detect inaccessible memory.
+- Handle partial operations.
+- Avoid writing outside explicitly selected ranges.
+- Never silently modify memory protection.
+- Provide clear operation results.
+
+The initial implementation must support authorized modifications to developer-owned or explicitly authorized processes.
+
+Do not implement code injection, security bypasses, stealth manipulation, or unauthorized privilege escalation.
+
+## 3.6 Value Freezing Engine
+
+Implement a value freezing subsystem.
+
+Value freezing allows the application to periodically maintain a selected value in a controlled target process.
+
+### Features
+
+- Add freeze entry.
+- Remove freeze entry.
+- Enable/disable individual entries.
+- Enable/disable all entries.
+- Configure update interval.
+- Configure target value.
+- Monitor current value.
+- Display freeze status.
+- Detect failed write operations.
 - Detect process termination.
-- Detect process restart.
-- Track process metadata changes.
-- Detect memory mapping changes where supported.
-- Monitor scanning target availability.
+- Detect invalid memory addresses.
 
-Do not assume PID uniquely identifies a process over time.
+### Freeze Entry Model
 
-Use additional process identity information, such as creation timestamp or platform-specific process identity, to prevent accidental attachment to a different process after PID reuse.
+Conceptual structure:
 
----
+```rust
+struct FreezeEntry {
+    id: FreezeId,
+    process: ProcessIdentity,
+    address: MemoryAddress,
+    data_type: MemoryDataType,
+    target_value: MemoryValue,
+    interval: Duration,
+    enabled: bool,
+    status: FreezeStatus,
+}
+```
 
-# 3.7 Memory Modification — Future Scope
+### Runtime Requirements
 
-Memory modification is explicitly excluded from the initial MVP.
+- Use a dedicated scheduler.
+- Avoid creating one thread per freeze entry.
+- Use bounded execution resources.
+- Prevent overlapping writes to the same entry.
+- Support cancellation.
+- Handle process termination.
+- Avoid blocking the TUI.
+- Report write failures.
 
-The architecture may reserve an extension point for future authorized debugging integrations.
+The freezing subsystem must have a clear lifecycle and shutdown procedure.
+
+## 3.7 Memory Protection Management
+
+Implement memory protection inspection and controlled protection modification.
+
+### Protection Inspection
+
+Display:
+
+- Read.
+- Write.
+- Execute.
+- No Access.
+- Copy-on-Write where applicable.
+- Guard status where applicable.
+
+Represent native protection flags through a platform-independent protection model.
+
+### Protection Management
+
+Provide controlled operations for authorized target memory.
 
 Requirements:
 
-- Never bypass OS security restrictions.
-- Never inject code into processes.
-- Never silently escalate privileges.
-- Never implement persistence mechanisms.
-- Never implement arbitrary memory manipulation in the initial release.
+- Inspect current protection.
+- Validate requested protection.
+- Request supported protection changes through native APIs.
+- Report original protection when available.
+- Restore previous protection when appropriate.
+- Detect unsupported transitions.
+- Handle OS permission failures.
+- Never silently alter protection.
 
-The first release must remain read-only.
+Protection modification must be isolated from ordinary memory writing.
+
+Do not use protection management to bypass security boundaries or enable code injection.
+
+## 3.8 Pointer Scanning Engine
+
+Implement pointer discovery and pointer path analysis.
+
+Pointer scanning is a separate subsystem from ordinary value scanning.
+
+### Core Features
+
+- Pointer-sized value detection.
+- Candidate pointer identification.
+- Pointer chain analysis.
+- Multi-level pointer paths.
+- Offset representation.
+- Pointer path resolution.
+- Pointer path validation.
+- Re-scan pointer candidates.
+- Compare pointer paths across memory snapshots.
+
+### Pointer Path Representation
+
+Conceptual structure:
+
+```rust
+struct PointerPath {
+    base_address: MemoryAddress,
+    offsets: Vec<isize>,
+    target_address: MemoryAddress,
+    depth: usize,
+}
+```
+
+### Requirements
+
+- Support 32-bit and 64-bit target architectures.
+- Handle signed and unsigned offsets correctly.
+- Validate every address calculation.
+- Detect overflow and invalid paths.
+- Respect memory region boundaries.
+- Avoid treating arbitrary integers as valid pointers without validation.
+- Support candidate filtering.
+- Support bounded search depth and result limits.
+
+### Pointer Scanning Modes
+
+- Static base address analysis.
+- Module-relative base analysis.
+- Multi-level pointer discovery.
+- Pointer path revalidation.
+- Snapshot-based pointer comparison.
+
+### Performance
+
+Pointer scanning can be expensive.
+
+Implement:
+
+- Bounded depth.
+- Candidate filtering.
+- Memory range filtering.
+- Efficient indexing where justified.
+- Parallel candidate processing.
+- Cancellation.
+- Progress reporting.
+
+Do not perform unbounded recursive searches.
+
+Pointer scanning must not attempt to bypass process protections.
+
+## 3.9 Memory Snapshot System
+
+Implement persistent memory snapshots.
+
+Features:
+
+- Create snapshot.
+- Save snapshot.
+- Load snapshot.
+- Compare snapshots.
+- Export results.
+- Validate integrity.
+- Compare memory mappings.
+- Compare pointer candidates.
+
+Snapshot metadata:
+
+```text
+Snapshot
+├── format_version
+├── timestamp
+├── process_identity
+├── process_architecture
+├── operating_system
+├── captured_regions
+├── region_metadata
+├── pointer_candidates
+└── integrity_hash
+```
+
+Storage requirements:
+
+- Versioned format.
+- Optional compression.
+- Bounded memory usage.
+- Integrity validation.
+- Corruption detection.
+- Backward compatibility.
+
+Snapshots may contain sensitive information. Allow users to control capture scope and exported data.
+
+## 3.10 Real-Time Memory Monitor
+
+Provide a monitoring subsystem.
+
+Features:
+
+- Monitor selected addresses.
+- Display current values.
+- Detect value changes.
+- Display previous values.
+- Show update timestamps.
+- Configure refresh intervals.
+- Add/remove watched addresses.
+- Group watched values.
+
+The monitor must not block the interface.
 
 ---
 
-# 4. SYSTEM ARCHITECTURE
+# 4. APPLICATION ARCHITECTURE
 
-## 4.1 Workspace Design
+## 4.1 Architecture Overview
 
-Use a Cargo workspace with modular crates.
+MemForge must use a modular workspace architecture.
 
-Proposed structure:
+```text
+Presentation Layer
+├── CLI
+└── TUI
+     |
+     v
+Application Layer
+├── Process Service
+├── Scanner Service
+├── Memory Service
+├── Freeze Service
+├── Protection Service
+├── Pointer Service
+└── Snapshot Service
+     |
+     v
+Domain / Core Layer
+├── Process Models
+├── Memory Models
+├── Address Types
+├── Scan Models
+├── Pointer Models
+└── Capability Models
+     |
+     v
+Platform Abstraction Layer
+├── Windows Backend
+├── Linux Backend
+├── macOS Backend
+└── BSD Backend
+```
+
+## 4.2 Proposed Cargo Workspace
 
 ```text
 memforge/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── rust-toolchain.toml
-├── .gitignore
 ├── README.md
 ├── LICENSE
-├── CONTRIBUTING.md
 ├── SECURITY.md
+├── CONTRIBUTING.md
 │
 ├── docs/
 │   ├── PRD.md
 │   ├── architecture.md
 │   ├── platform-support.md
-│   ├── memory-model.md
 │   ├── security-model.md
+│   ├── memory-model.md
 │   ├── roadmap.md
 │   └── adr/
 │
 ├── crates/
 │   ├── memforge-core/
-│   ├── memforge-scanner/
-│   ├── memforge-snapshot/
 │   ├── memforge-platform/
 │   ├── memforge-platform-windows/
 │   ├── memforge-platform-linux/
 │   ├── memforge-platform-macos/
 │   ├── memforge-platform-bsd/
+│   ├── memforge-scanner/
+│   ├── memforge-memory/
+│   ├── memforge-freeze/
+│   ├── memforge-protection/
+│   ├── memforge-pointer/
+│   ├── memforge-snapshot/
+│   ├── memforge-monitor/
 │   ├── memforge-cli/
 │   └── memforge-tui/
 │
 ├── tests/
 │   ├── fixtures/
+│   ├── unit/
 │   ├── integration/
 │   └── cross-platform/
 │
 └── .github/
     └── workflows/
-        ├── ci.yml
-        └── release.yml
 ```
 
-This is a proposed structure, not a requirement to create empty crates immediately.
+The structure may be adjusted when justified by actual dependencies and implementation complexity.
 
-Create crates when their responsibilities and dependencies are justified.
+Do not create empty crates without a concrete responsibility.
 
-## 4.2 Dependency Rules
+## 4.3 Core Architecture Rules
 
-Enforce the following dependency direction:
-
-```text
-CLI / TUI
-    |
-    v
-Application Services
-    |
-    +---- Scanner
-    |
-    +---- Snapshot
-    |
-    +---- Core
-    |
-    v
-Platform Abstraction
-    |
-    +---- Windows Backend
-    +---- Linux Backend
-    +---- macOS Backend
-    +---- BSD Backend
-```
-
-Rules:
-
-1. Core must never depend on platform-specific implementations.
-2. Scanner must never directly call operating system APIs.
-3. Snapshot must not depend on CLI or TUI.
-4. Platform implementations must not depend on presentation layers.
-5. CLI and TUI must use the same application services.
-6. Avoid circular dependencies.
-7. Avoid unnecessary abstraction layers.
-
-## 4.3 Core Domain Models
-
-Define shared models for:
-
-- ProcessInfo
-- ProcessId
-- ProcessIdentity
-- ProcessArchitecture
-- MemoryRegion
-- MemoryAddress
-- MemoryPermissions
-- MemoryState
-- MemoryType
-- MemoryDataType
-- ScanQuery
-- ScanResult
-- ScanStatistics
-- SnapshotMetadata
-- PlatformCapabilities
-
-Use strongly typed structures instead of passing primitive values everywhere.
-
-Memory addresses must be architecture-aware.
-
-Never assume all target processes use 64-bit addresses.
-
-## 4.4 Platform Backend Interface
-
-Define a platform-independent contract.
-
-Conceptual example:
-
-```rust
-pub trait MemoryBackend {
-    fn enumerate_processes(
-        &self,
-    ) -> Result<Vec<ProcessInfo>>;
-
-    fn inspect_process(
-        &self,
-        pid: ProcessId,
-    ) -> Result<ProcessInfo>;
-
-    fn enumerate_regions(
-        &self,
-        pid: ProcessId,
-    ) -> Result<Vec<MemoryRegion>>;
-
-    fn read_memory(
-        &self,
-        pid: ProcessId,
-        address: MemoryAddress,
-        size: usize,
-    ) -> Result<MemoryReadResult>;
-
-    fn capabilities(
-        &self,
-    ) -> PlatformCapabilities;
-}
-```
-
-Treat this as a starting point.
-
-Refine the contract based on actual operating system behavior.
-
-Consider:
-
-- Process handle lifecycle.
-- Partial memory reads.
-- Process termination.
-- Permission failures.
-- Target architecture.
-- Thread safety.
-- Platform-specific error reporting.
-
-Avoid forcing incompatible operating system semantics into a single misleading abstraction.
+- Core must remain platform-independent.
+- Scanner must not call native OS APIs directly.
+- Memory operations must go through platform abstractions.
+- Freeze must use the memory service.
+- Pointer scanning must reuse validated memory reading abstractions.
+- Snapshot must remain independent from CLI/TUI.
+- TUI and CLI must share application services.
+- No circular dependencies.
 
 ---
 
-# 5. PLATFORM IMPLEMENTATION REQUIREMENTS
+# 5. PLATFORM BACKENDS
 
-## 5.1 Windows Backend
+Each operating system must implement native memory operations independently.
 
-Target:
+## 5.1 Windows
 
-- Windows 10.
-- Windows 11.
-- x86_64.
-- ARM64 where APIs and dependencies permit.
+Investigate and use appropriate native APIs:
 
-Native integration:
-
-- Tool Help APIs or equivalent process enumeration.
+- Process enumeration APIs.
 - OpenProcess.
 - VirtualQueryEx.
 - ReadProcessMemory.
-- GetLastError.
+- WriteProcessMemory.
+- VirtualProtectEx.
+- QueryFullProcessImageName.
 
-Requirements:
+Implement appropriate handle management and access rights.
 
-- Enumerate processes.
-- Retrieve process metadata.
-- Inspect virtual memory regions.
-- Read authorized memory.
-- Handle access-denied errors.
-- Handle terminated processes.
-- Handle architecture differences.
+Ensure that protection changes are tracked and restored where appropriate.
 
-Keep Windows FFI isolated in the Windows backend.
+## 5.2 Linux
 
-## 5.2 Linux Backend
+Investigate:
 
-Target:
+- `/proc/<pid>/maps`.
+- `/proc/<pid>/stat`.
+- `/proc/<pid>/status`.
+- `process_vm_readv`.
+- `process_vm_writev`.
+- `mprotect` for applicable process-local operations.
+- Appropriate ptrace interfaces where required and authorized.
 
-- Major Linux distributions.
-- x86_64.
-- ARM64.
+Do not assume Linux distributions expose identical security configurations.
 
-Native integration:
+Respect:
 
-- `/proc/<pid>/stat`
-- `/proc/<pid>/status`
-- `/proc/<pid>/maps`
-- `process_vm_readv`
-- Appropriate libc interfaces.
+- ptrace access policy.
+- Yama.
+- SELinux.
+- AppArmor.
+- Process ownership restrictions.
 
-Requirements:
+## 5.3 macOS
 
-- Parse process metadata safely.
-- Inspect memory mappings.
-- Respect ptrace access restrictions.
-- Handle Yama and other security policies.
-- Handle missing or inaccessible procfs entries.
-- Handle process termination during inspection.
-
-Do not assume `/proc` is always mounted or fully accessible.
-
-## 5.3 macOS Backend
-
-Target:
-
-- Intel Macs.
-- Apple Silicon Macs.
-
-Native integration:
+Investigate:
 
 - Mach task APIs.
-- Mach VM inspection APIs.
-- libproc where appropriate.
+- Mach VM inspection.
+- Mach VM read interfaces.
+- Mach VM write interfaces.
+- Mach VM protection interfaces.
+- libproc.
 
-Requirements:
+Account for:
 
-- Enumerate processes.
-- Retrieve process metadata.
-- Inspect virtual memory regions.
-- Read memory when authorized.
-- Handle task port permission restrictions.
-- Handle SIP and hardened runtime limitations.
-- Handle architecture differences.
+- SIP.
+- Hardened Runtime.
+- Entitlements.
+- Task port permissions.
+- Apple Silicon architecture.
 
-Do not promise access to protected processes.
+Some operations may remain unavailable for protected processes even when the application is running with elevated privileges.
 
-## 5.4 BSD Backend
+Document these limitations accurately.
 
-Target systems:
+## 5.4 BSD
+
+Research native APIs independently for:
 
 - FreeBSD.
 - OpenBSD.
 - NetBSD.
 
-Research each operating system independently.
+Do not reuse Linux assumptions.
 
-Do not assume that all BSD variants expose identical process inspection APIs.
-
-Implement only verified capabilities.
-
-Unsupported operations must return explicit capability errors.
-
-## 5.5 Android Backend
-
-Android is an extended target.
-
-Consider:
-
-- Android application sandboxing.
-- SELinux.
-- Process ownership restrictions.
-- `/proc` visibility restrictions.
-- ARM64 architecture.
-- NDK compatibility.
-
-Android support must initially focus on process metadata and supported inspection capabilities.
-
-Do not promise unrestricted cross-process memory inspection.
+Implement each supported operation only after validating API availability and permissions.
 
 ---
 
 # 6. TECHNICAL STACK
 
-## 6.1 Primary Language
+Primary:
 
-Rust stable.
+- Rust stable.
+- Cargo workspace.
 
-Use idiomatic Rust and minimize unsafe code.
+Recommended dependencies:
 
-All unsafe operations must include safety documentation.
-
-## 6.2 Recommended Dependencies
-
-| Category | Library |
+| Purpose | Dependency |
 |---|---|
 | CLI | clap |
 | TUI | ratatui |
 | Terminal | crossterm |
-| Parallelism | rayon |
+| Parallel processing | rayon |
 | Serialization | serde |
-| Errors | thiserror |
+| Error handling | thiserror |
 | Application errors | anyhow |
 | Logging | tracing |
-| Testing | proptest |
+| Async runtime | tokio, if justified |
+| Property testing | proptest |
 | Benchmarking | criterion |
-| Async runtime | tokio, only if justified |
-| Windows API | windows |
-| Unix interfaces | libc |
-| Snapshot format | Evaluate CBOR / MessagePack |
+| Windows APIs | windows |
+| Unix APIs | libc |
+| Snapshot format | CBOR / MessagePack evaluation |
 
-Before introducing a dependency:
-
-1. Verify maintenance status.
-2. Verify supported platforms.
-3. Check license compatibility.
-4. Evaluate alternatives.
-5. Justify its inclusion.
+Every dependency must be evaluated for maintenance, compatibility, and licensing.
 
 ---
 
-# 7. SECURITY MODEL
+# 7. USER INTERFACE
 
-Security is a mandatory architectural concern.
-
-## 7.1 Default Security Policy
-
-- Read-only by default.
-- No arbitrary remote process writes.
-- No code injection.
-- No privilege escalation.
-- No security boundary bypass.
-- No stealth mechanisms.
-- No persistence mechanisms.
-- No automatic collection of sensitive memory data.
-
-## 7.2 Memory Safety
-
-Validate:
-
-- Address ranges.
-- Integer conversions.
-- Address arithmetic.
-- Buffer sizes.
-- Memory region boundaries.
-- Pointer widths.
-- Partial read lengths.
-
-Never trust metadata returned by another process without validation.
-
-## 7.3 Snapshot Security
-
-Snapshots may contain sensitive data.
-
-Implement:
-
-- Explicit capture scope.
-- Export confirmation.
-- File permission awareness.
-- Integrity validation.
-- Safe temporary file handling.
-- No raw memory logging.
-
-Do not claim that hashing alone provides confidentiality.
-
----
-
-# 8. PERFORMANCE REQUIREMENTS
-
-The scanning engine must support large memory regions efficiently.
-
-## 8.1 Optimization Strategy
-
-- Chunk-based reading.
-- Reusable buffers.
-- Bounded memory allocation.
-- Parallel scanning.
-- Efficient byte comparison.
-- Cancellation tokens.
-- Progress reporting.
-- Avoid unnecessary data copies.
-
-## 8.2 Benchmark Requirements
-
-Benchmark:
-
-- Sequential scanning.
-- Parallel scanning.
-- Different chunk sizes.
-- Different data types.
-- Pattern matching.
-- Snapshot serialization.
-- Snapshot comparison.
-
-Measure:
-
-- Throughput.
-- Total scan duration.
-- Peak memory usage.
-- CPU utilization.
-- Allocation count where practical.
-
-Do not optimize based on assumptions.
-
-Use benchmark results to justify performance decisions.
-
----
-
-# 9. CLI SPECIFICATION
-
-The CLI should be predictable and script-friendly.
-
-Proposed commands:
-
-```bash
-memforge
-memforge --version
-memforge --help
-
-memforge capabilities
-
-memforge process list
-memforge process inspect <PID>
-
-memforge memory regions <PID>
-
-memforge scan <PID>
-
-memforge snapshot create <PID>
-memforge snapshot inspect <FILE>
-memforge snapshot compare <FILE_A> <FILE_B>
-
-memforge tui
-```
-
-## 9.1 CLI Requirements
-
-- Consistent command naming.
-- Useful help messages.
-- Structured error messages.
-- Exit codes.
-- Optional JSON output.
-- Progress reporting.
-- Graceful cancellation with Ctrl+C.
-
-## 9.2 Output Formats
-
-Support:
-
-- Human-readable terminal output.
-- JSON for scripting and automation.
-
-Keep machine-readable output stable and versioned where appropriate.
-
----
-
-# 10. TUI SPECIFICATION
-
-Use Ratatui and Crossterm.
-
-## 10.1 Main Navigation
-
-Main interface:
+## 7.1 Main Navigation
 
 ```text
 MemForge
-├── Processes
+├── Process Manager
 ├── Memory Inspector
-├── Scanner
-├── Snapshots
+├── Memory Scanner
+├── Memory Editor
+├── Freeze Manager
+├── Protection Manager
+├── Pointer Scanner
+├── Memory Monitor
+├── Snapshot Manager
 ├── Platform Capabilities
 └── Settings
 ```
 
-## 10.2 Process Browser
+## 7.2 Process Manager
+
+Display process metadata and attachment status.
+
+## 7.3 Memory Scanner
+
+Display scan type, data type, comparison operator, value, progress, and results.
+
+## 7.4 Memory Editor
+
+Display selected address, current value, data type, and modification status.
+
+Support typed and hexadecimal views.
+
+## 7.5 Freeze Manager
 
 Display:
 
-- PID.
-- Process name.
-- Architecture.
-- Owner where available.
-- Inspection availability.
-
-Provide filtering and sorting.
-
-## 10.3 Memory Inspector
-
-Display:
-
+- Entry ID.
 - Address.
-- Region size.
-- Permissions.
-- Memory type.
-- State.
-- Backing module.
+- Data type.
+- Target value.
+- Current value.
+- Interval.
+- Status.
 
-Support region filtering.
+## 7.6 Protection Manager
 
-## 10.4 Scanner Interface
+Display memory regions and their protection attributes.
 
-Display:
+Make current and requested protection states visually distinguishable.
 
-- Selected process.
-- Selected data type.
-- Comparison operation.
-- Search value.
-- Scan progress.
-- Number of results.
-- Scan duration.
-
-Support scan cancellation.
-
-## 10.5 Snapshot Interface
+## 7.7 Pointer Scanner
 
 Display:
 
-- Snapshot name.
-- Capture time.
-- Target process.
-- Region count.
-- File size.
-- Integrity status.
+- Base address.
+- Offset chain.
+- Depth.
+- Resolved target.
+- Validation status.
 
-## 10.6 UX Requirements
+## 7.8 Snapshot Manager
 
-- Keyboard-driven navigation.
-- Consistent keybindings.
-- Responsive layout.
-- Clear loading states.
-- No blocking UI operations.
-- Accessible terminal colors.
-- Useful error messages.
+Display saved snapshots and comparison results.
+
+## 7.9 UX Requirements
+
+- Keyboard-driven.
+- Non-blocking operations.
+- Progress reporting.
+- Cancellation.
+- Consistent navigation.
+- Clear error states.
+- No silent failures.
 
 ---
 
-# 11. TESTING STRATEGY
+# 8. SECURITY AND STABILITY
 
-Testing is mandatory across all implementation phases.
+The application must operate within OS-enforced permissions.
 
-## 11.1 Unit Testing
+Requirements:
+
+1. No unauthorized process manipulation.
+2. No security boundary bypass.
+3. No stealth or evasion mechanisms.
+4. No arbitrary code injection.
+5. No automatic privilege escalation.
+6. No hidden process attachment.
+7. Explicit memory modification operations.
+8. Validate every target address.
+9. Handle process termination safely.
+10. Handle partial reads and writes.
+11. Avoid unbounded pointer searches.
+12. Document unsafe Rust blocks.
+13. Protect snapshot data.
+14. Ensure clean scheduler shutdown.
+15. Restore temporary protection changes where applicable.
+
+Use developer-owned test processes for all integration testing.
+
+---
+
+# 9. PERFORMANCE REQUIREMENTS
+
+Optimize only after correctness is established.
+
+Measure:
+
+- Memory scanning throughput.
+- Write operation latency.
+- Freeze scheduler overhead.
+- Pointer candidate processing.
+- Snapshot creation time.
+- Snapshot comparison time.
+- Peak memory usage.
+- CPU utilization.
+
+Implement:
+
+- Chunk-based processing.
+- Buffer reuse.
+- Bounded concurrency.
+- Efficient candidate filtering.
+- Cancellation.
+- Progress reporting.
+
+Do not create a thread for every memory address or freeze entry.
+
+---
+
+# 10. TESTING STRATEGY
+
+## 10.1 Dedicated Test Fixture
+
+Create a separate executable for integration testing.
+
+It should allocate known memory buffers and expose deterministic test values.
+
+The fixture must support controlled value changes and process termination.
+
+Use this fixture to test:
+
+- Memory reading.
+- Memory writing.
+- Value freezing.
+- Protection inspection.
+- Supported protection transitions.
+- Pointer path resolution.
+- Snapshot creation.
+- Snapshot comparison.
+
+## 10.2 Unit Tests
 
 Test:
 
 - Address arithmetic.
+- Pointer width.
 - Endianness.
-- Data conversion.
-- Floating-point comparison.
+- Typed conversion.
+- Scan comparisons.
 - Pattern matching.
-- Memory range validation.
+- Pointer chain resolution.
+- Freeze scheduling.
 - Snapshot serialization.
-- Snapshot comparison.
-- Capability detection.
+- Protection mapping.
 
-## 11.2 Integration Testing
+## 10.3 Cross-Platform Tests
 
-Create a dedicated memory fixture process.
+Run CI on:
 
-The fixture must:
+- Windows x86_64.
+- Linux x86_64.
+- macOS ARM64.
+- macOS x86_64 where available.
 
-- Allocate known memory buffers.
-- Populate deterministic test values.
-- Expose predictable patterns.
-- Support controlled memory changes.
-- Exit gracefully.
+Add other architectures and BSD environments when reliable test infrastructure exists.
 
-The test suite must inspect only this controlled fixture.
+Separate compilation tests from runtime integration tests.
 
-Test:
-
-- Process enumeration.
-- Region enumeration.
-- Authorized memory reads.
-- First scan.
-- Next scan.
-- Pattern matching.
-- Snapshot comparison.
-- Process termination.
-
-## 11.3 Cross-Platform CI
-
-Use GitHub Actions.
-
-Target matrix:
-
-| OS | Architecture |
-|---|---|
-| Windows | x86_64 |
-| Windows | ARM64 where runner availability permits |
-| Linux | x86_64 |
-| Linux | ARM64 where runner availability permits |
-| macOS | x86_64 |
-| macOS | ARM64 |
-
-Add BSD CI only when suitable runners or reliable test environments are available.
-
-Separate:
-
-- Compile checks.
-- Unit tests.
-- Integration tests.
-- Platform-specific tests.
-- Benchmarks.
-
-Do not treat compilation as proof of runtime compatibility.
+A successful build does not establish full platform compatibility.
 
 ---
 
-# 12. DEVELOPMENT ROADMAP
+# 11. DEVELOPMENT ROADMAP
 
-## Phase 0 — Architecture Research
+## Phase 0 — Research and Architecture
 
-Tasks:
-
-- Analyze OS memory APIs.
-- Investigate platform limitations.
+- Research native APIs.
+- Evaluate OS restrictions.
+- Define platform abstraction.
 - Finalize domain models.
-- Define capability contracts.
-- Evaluate dependencies.
 - Document architectural decisions.
-
-Deliverables:
-
-- Architecture document.
-- Platform feasibility matrix.
-- ADR documents.
-- Final workspace proposal.
 
 ## Phase 1 — Repository Foundation
 
-Tasks:
+- Cargo workspace.
+- Rust toolchain.
+- Lint configuration.
+- Error handling.
+- Logging.
+- CI.
+- Documentation.
 
-- Initialize Cargo workspace.
-- Configure Rust toolchain.
-- Add workspace dependencies.
-- Configure linting.
-- Establish error handling.
-- Add logging.
-- Configure GitHub Actions.
-- Add documentation structure.
+## Phase 2 — Core and Platform Backends
 
-Deliverable:
+- Process management.
+- Memory region inspection.
+- Native process handles.
+- Memory reading.
+- Capability detection.
 
-A clean, compilable Rust workspace.
-
-## Phase 2 — Core Domain
-
-Tasks:
-
-- Process models.
-- Memory address abstraction.
-- Memory region models.
-- Permission models.
-- Capability models.
-- Shared error definitions.
-
-Deliverable:
-
-Platform-independent core crate.
-
-## Phase 3 — Native Backends
-
-Implementation order:
-
-1. Windows.
-2. Linux.
-3. macOS.
-4. BSD.
-5. Android feasibility.
-
-Deliverable:
-
-Verified process and memory inspection implementations.
-
-## Phase 4 — Scanner Engine
-
-Tasks:
+## Phase 3 — Scanner Engine
 
 - Typed scanning.
-- Comparison operations.
 - First scan.
 - Next scan.
 - Pattern scanning.
-- Parallel processing.
+- Parallel scanning.
+
+## Phase 4 — Memory Editor
+
+- Typed memory writing.
+- Raw byte writing.
+- Address validation.
+- Write verification.
+- Error handling.
+
+## Phase 5 — Freeze Engine
+
+- Freeze entry management.
+- Scheduler.
+- Update intervals.
+- Monitoring.
 - Cancellation.
-- Progress reporting.
+- Process lifecycle handling.
 
-Deliverable:
+## Phase 6 — Protection Manager
 
-Functional read-only scanner.
+- Protection inspection.
+- Protection model.
+- Supported protection changes.
+- Restoration tracking.
+- Error handling.
 
-## Phase 5 — Snapshot Engine
+## Phase 7 — Pointer Scanner
 
-Tasks:
+- Pointer candidate detection.
+- Pointer path representation.
+- Multi-level resolution.
+- Path validation.
+- Snapshot-based revalidation.
 
-- Snapshot format.
+## Phase 8 — Snapshot and Monitoring
+
+- Snapshot creation.
 - Serialization.
-- Deserialization.
-- Integrity validation.
-- Snapshot comparison.
-- Version compatibility.
+- Comparison.
+- Real-time memory monitor.
 
-Deliverable:
+## Phase 9 — CLI and TUI
 
-Persistent snapshot workflow.
+- Process manager.
+- Scanner.
+- Editor.
+- Freeze manager.
+- Protection manager.
+- Pointer scanner.
+- Snapshot interface.
 
-## Phase 6 — CLI
-
-Tasks:
-
-- Process commands.
-- Memory commands.
-- Scanner commands.
-- Snapshot commands.
-- JSON output.
-
-Deliverable:
-
-Scriptable command-line application.
-
-## Phase 7 — TUI
-
-Tasks:
-
-- Navigation.
-- Process browser.
-- Memory inspector.
-- Scanner workspace.
-- Snapshot browser.
-- Capability viewer.
-
-Deliverable:
-
-Interactive terminal application.
-
-## Phase 8 — Stabilization
-
-Tasks:
+## Phase 10 — Optimization and Release
 
 - Benchmarking.
-- Cross-platform testing.
+- Cross-platform validation.
 - Security audit.
 - Documentation.
-- Error handling.
 - Release preparation.
 
-Deliverable:
+---
 
-MemForge v0.1.0.
+# 12. ACCEPTANCE CRITERIA
+
+MemForge v1.0 must satisfy:
+
+- Native backends for Windows, Linux, and macOS.
+- Working process enumeration.
+- Working memory region inspection.
+- Typed memory scanning.
+- First and subsequent scans.
+- Array of Bytes scanning.
+- Authorized memory writing.
+- Functional value freezing.
+- Protection inspection.
+- Supported protection modification.
+- Pointer candidate discovery.
+- Multi-level pointer path resolution.
+- Pointer path validation.
+- Snapshot creation and comparison.
+- Real-time monitoring.
+- CLI functionality.
+- TUI functionality.
+- Cross-platform integration tests.
+- Documented platform restrictions.
+
+A feature must not be marked supported simply because its interface exists.
 
 ---
 
-# 13. ACCEPTANCE CRITERIA
-
-The initial release must satisfy:
-
-1. Windows, Linux, and macOS have actual backend implementations.
-2. Core compiles independently of native OS APIs.
-3. Process enumeration works on verified platforms.
-4. Memory region inspection works where permitted.
-5. Authorized memory reads work against controlled fixtures.
-6. Typed scans return correct addresses.
-7. First and subsequent scans work correctly.
-8. Pattern matching supports wildcards.
-9. Snapshot creation and comparison work.
-10. Large scans use bounded memory.
-11. Scan cancellation works.
-12. CLI provides actionable errors.
-13. TUI remains responsive.
-14. Platform capability reporting is accurate.
-15. CI validates all available target environments.
-16. Documentation does not claim unimplemented features.
-
----
-
-# 14. DEFINITION OF DONE
-
-A feature is not complete merely because the code compiles.
+# 13. DEFINITION OF DONE
 
 Every feature must include:
 
@@ -1088,82 +1029,122 @@ Every feature must include:
 - Integration tests where applicable.
 - Error handling.
 - Documentation.
-- Platform compatibility assessment.
-- Code review.
-- Updated changelog when appropriate.
+- Platform compatibility verification.
+- Updated requirement tracking.
 
-A platform is not considered supported until its actual implementation has passed relevant tests.
+Use these statuses:
+
+- Pending.
+- In Progress.
+- Blocked.
+- Implemented.
+- Verified.
+
+Implemented and Verified are separate states.
 
 ---
 
-# 15. ENGINEERING EXECUTION RULES
+# 14. DOCUMENTATION REQUIREMENTS
+
+Maintain:
+
+```text
+docs/
+├── PRD.md
+├── architecture.md
+├── platform-support.md
+├── memory-model.md
+├── security-model.md
+├── roadmap.md
+├── user-guide.md
+├── developer-guide.md
+├── pointer-scanning.md
+├── freeze-engine.md
+└── adr/
+```
+
+The PRD is the primary product specification.
+
+Architecture documents describe technical implementation.
+
+Roadmap documents track execution.
+
+All documentation must reflect the actual codebase.
+
+---
+
+# 15. ENGINEERING EXECUTION POLICY
 
 Act as a senior Rust systems engineer.
 
-Follow these principles:
+The PRD is an active engineering specification, not a read-only document.
 
-1. Audit before modifying.
-2. Preserve existing working code.
-3. Never overwrite existing work without justification.
-4. Do not generate the entire project in one pass.
-5. Implement one phase at a time.
-6. Validate after each meaningful change.
-7. Run cargo fmt.
-8. Run cargo check.
-9. Run cargo clippy.
-10. Run relevant cargo tests.
-11. Document unsafe code.
-12. Avoid unnecessary dependencies.
-13. Avoid premature optimization.
-14. Do not fabricate test results.
-15. Do not claim cross-platform support without evidence.
+Mandatory workflow:
 
-For every completed phase, report:
+1. Audit the existing repository.
+2. Read all existing documentation.
+3. Compare the current codebase against the PRD.
+4. Create a requirement traceability matrix.
+5. Identify missing and incomplete features.
+6. Build an implementation plan.
+7. Implement incrementally.
+8. Test every completed feature.
+9. Update documentation.
+10. Continue to the next incomplete requirement.
 
-- Files created.
-- Files modified.
-- Architectural decisions.
-- Commands executed.
-- Test results.
-- Known limitations.
-- Remaining tasks.
+Never recreate existing work blindly.
 
-If a requirement conflicts with actual OS behavior, explain the conflict and propose an alternative instead of implementing a misleading abstraction.
+Never claim a feature is implemented without actual code.
+
+Never claim a feature is verified without test evidence.
+
+Avoid premature optimization and unnecessary abstraction.
+
+Use:
+
+```bash
+cargo fmt --all
+cargo check --workspace
+cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+Run platform-specific tests in the appropriate environment.
+
+Maintain Git commits for logically complete implementation milestones.
 
 ---
 
-# 16. IMMEDIATE EXECUTION TASK
+# 16. INITIAL EXECUTION INSTRUCTIONS
 
-The repository is located at:
+Repository:
 
 `D:\coding\memforge`
 
-The repository was created from scratch.
+The repository was initialized from scratch.
 
-Some foundational work may already exist from previous implementation attempts.
+First, audit the current repository.
 
-Before continuing:
-
-1. Inspect the complete repository.
-2. Read existing Cargo manifests.
-3. Inspect the current source tree.
-4. Review existing documentation.
-5. Check Git status and commit history.
-6. Identify completed and incomplete requirements.
-7. Compare the implementation against this PRD.
-
-Do not recreate existing files blindly.
-
-Produce an implementation status report.
+Do not assume that all files are empty or that previous work does not exist.
 
 Then:
 
-- Complete the missing repository foundation.
-- Resolve architectural inconsistencies.
-- Finalize the core workspace structure.
-- Implement only the next incomplete phase.
-- Validate all changes.
+1. Inspect Cargo workspace configuration.
+2. Inspect source directories.
+3. Inspect current documentation.
+4. Check Git status and commit history.
+5. Identify existing implementations.
+6. Compare against this PRD.
+7. Create a progress report.
+8. Update the project documentation to this new PRD.
+9. Implement the next incomplete architectural phase.
 
-**Do not jump ahead to scanner features before the core architecture and platform abstraction are sound.**
+Do not jump directly into memory writing, freezing, or pointer scanning before establishing reliable process and memory access abstractions.
 
-The final goal is a maintainable, genuinely cross-platform Rust systems programming application demonstrating expertise in operating system memory management, native APIs, concurrency, binary processing, and software architecture.
+Start with the core architecture and native backends.
+
+Implement features in dependency order.
+
+The final objective is to build MemForge into a complete, maintainable, cross-platform process memory inspection and manipulation toolkit in Rust.
+
+**MemForge is not merely a memory reader. It is a complete memory analysis and editing environment.**
