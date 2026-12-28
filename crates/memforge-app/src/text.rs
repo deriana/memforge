@@ -10,8 +10,9 @@ pub fn printable(text: &str) -> String {
     text.chars()
         .map(|character| {
             let reorders = matches!(character,
-                '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-            if character.is_control() || reorders {
+                '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            let breaks = matches!(character, '\u{2028}' | '\u{2029}');
+            if character.is_control() || reorders || breaks {
                 char::REPLACEMENT_CHARACTER
             } else {
                 character
@@ -153,8 +154,8 @@ mod tests {
     #[test]
     fn dangerous_characters_are_replaced() {
         assert_eq!(
-            printable("a\u{1b}[31m\n\u{202e}b é"),
-            "a\u{fffd}[31m\u{fffd}\u{fffd}b é"
+            printable("a\u{1b}[31m\n\u{202e}\u{61c}\u{2028}b é"),
+            "a\u{fffd}[31m\u{fffd}\u{fffd}\u{fffd}\u{fffd}b é"
         );
     }
 
