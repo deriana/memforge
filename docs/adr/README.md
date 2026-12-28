@@ -15,6 +15,7 @@ the old one is marked as superseded.
 | [0007: Application services in a crate of their own](0007-application-services.md) | Accepted |
 | [0008: One background operation at a time in the terminal interface](0008-terminal-interface.md) | Accepted |
 | [0009: Writing memory needs its own access and never changes protection](0009-writing-memory.md) | Accepted |
+| [0010: One thread freezes all values](0010-freeze-scheduler.md) | Accepted |
 
 Still to be decided: the snapshot file format, in phase 5.
 

@@ -20,6 +20,9 @@
 - The terminal interface refuses to write if the pid belongs to another process
   than the one that was scanned.
 - The result is read back, and a failed or partial write is reported.
+- A frozen value is confirmed once and then written repeatedly. The terminal
+  interface shows how many there are, and all of them end when it detaches or
+  closes.
 
 [ADR 0009](adr/0009-writing-memory.md) explains the reasons and the gaps that
 remain.

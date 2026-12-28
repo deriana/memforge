@@ -12,6 +12,7 @@
 | `memforge memory regions <PID>` | Memory regions |
 | `memforge memory read <PID> <ADDRESS>` | Memory as hexadecimal numbers |
 | `memforge memory write <PID> <ADDRESS> <VALUE>` | Change a value in memory |
+| `memforge memory freeze <PID> <ADDRESS> <VALUE>` | Keep a value from changing |
 | `memforge scan <PID> [CONDITION]` | Search for typed values |
 | `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
 | `memforge snapshot create <PID>` | Save memory to a file |
@@ -70,6 +71,20 @@ memory still holds 128, because addresses can be out of date.
 - If the process replaces the new value right away, MemForge says so.
 - A wrong change can crash the process or damage what it saves.
 
+## Freezing a value
+
+```sh
+memforge memory freeze 1234 0x7ff61a2b3c40 9999 --type i32
+```
+
+If the process changes the value, MemForge writes it again. This goes on until
+you press Ctrl+C or the process exits. `--interval` sets the time between two
+looks in milliseconds, from 10 to 3600000. The other options are the ones of
+`memory write`, apart from `--expect`.
+
+If a write fails, the reason is shown once and MemForge tries again. See the
+[freeze engine](freeze-engine.md) for the details.
+
 ## Snapshots
 
 Creating a snapshot has to be confirmed. In a script, `--yes` does that. See the
@@ -88,8 +103,8 @@ With `--json`, every result is one document on a line of its own:
 
 - `schema` rises if a change could break a script. New fields do not raise it.
 - `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
-  `memory`, `written`, `scan`, `pattern_scan`, `snapshot`, `snapshot_created`, `comparison`
-  and `exported`.
+  `memory`, `written`, `freeze`, `scan`, `pattern_scan`, `snapshot`,
+  `snapshot_created`, `comparison` and `exported`.
 - Addresses, scanned values and start times are strings, because many JSON
   readers cannot hold every 64-bit number.
 - What the system did not reveal is `null`.
@@ -97,7 +112,7 @@ With `--json`, every result is one document on a line of its own:
   `{"schema":1,"error":{"kind":"process_not_found","message":"…"}}`. Wrong
   arguments are the exception and are reported as text.
 - An interactive scan prints one document per condition. `process watch` prints
-  one per event.
+  one per event, and `memory freeze` one whenever its status changes.
 
 ## Exit codes
 
@@ -113,7 +128,8 @@ With `--json`, every result is one document on a line of its own:
 | 130 | Cancelled |
 
 Ctrl+C cancels a running operation. No partial file is left behind, and an
-interactive scan keeps its earlier results. `process watch` ends with code 0.
+interactive scan keeps its earlier results. `process watch` and
+`memory freeze` end with code 0.
 
 ## Diagnostics
 

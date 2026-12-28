@@ -53,11 +53,22 @@ macOS has never been run, so nothing is verified there. See
 | Editor in the CLI | Verified |
 | Editor in the TUI | In progress: scan results can be changed, there is no editor screen yet |
 
+## Value freezing (3.6)
+
+| Requirement | Status |
+|---|---|
+| Add, remove, turn on and off, one or all | Verified |
+| Choose the value and the interval | Verified |
+| Show the current value and the status | Verified |
+| Notice failed writes, invalid addresses and an exit | Verified |
+| One scheduler, bounded, no overlapping writes, clean end | Verified |
+| Freeze manager in the TUI | Verified |
+| Several values at once in the CLI | Pending, one per command |
+
 ## Not started
 
 | Requirement | Status |
 |---|---|
-| Value freezing (3.6) | Pending |
 | Protection management (3.7) | In progress: inspection only |
 | Pointer scanner (3.8) | Pending |
 | Monitor for selected addresses (3.10) | Pending |

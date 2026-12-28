@@ -11,7 +11,7 @@ ones work, but cut text off. From 100 columns on, some lists have more columns.
 
 | Key | Action |
 |---|---|
-| `1` to `6`, `Tab` | Switch between screens |
+| `1` to `7`, `Tab` | Switch between screens |
 | Arrows, `PgUp`, `PgDn`, `Home`, `End` | Move |
 | `/` | Filter the list |
 | `Esc` | Cancel the running operation, or go back |
@@ -33,7 +33,14 @@ While the process is being watched, the list follows its changes.
 `Enter` starts the scan. Every further scan narrows the results down until `n`
 begins a new one. The first 1000 results are listed, but all of them are kept.
 If a scan fails or is cancelled, the results of the one before remain. `w`
-changes the value of the selected result, after you have confirmed it.
+changes the value of the selected result, after you have confirmed it. `f`
+freezes it, which means that MemForge writes the value again whenever the
+process changes it.
+
+**Freeze.** All frozen values with their current value and status. `Space` turns
+one on or off and `a` all of them. `e` changes the value, `i` the interval in
+milliseconds, and `d` lets the value go. Detaching ends all of them. The
+[freeze engine](freeze-engine.md) has more details.
 
 **Snapshots.** `c` saves the regions that the memory screen shows, after you
 have confirmed it. `Enter` checks whether a file is intact. To compare two

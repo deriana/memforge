@@ -15,6 +15,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-scanner` | Typed and pattern scans | 4, done |
 | `memforge-snapshot` | Snapshot format and comparison | 5, done |
 | `memforge-memory` | Checked changes to memory | Phase 4 of version 2, done |
+| `memforge-freeze` | Keeps values from changing | Phase 5 of version 2, done |
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
@@ -27,7 +28,9 @@ Arrows point from a crate to what it depends on.
         cli        tui
           \        /
          memforge-app
-       /     |      \
+       /     |      \  \
+      /      |       \  freeze
+     /       |        \  /
  scanner  snapshot  memory      platform
        \     |      /            /    \
         \    |     /     platform-windows, -linux, -macos
@@ -39,8 +42,8 @@ Arrows point from a crate to what it depends on.
 - Scanner, snapshot and memory reach a process only through the traits in core. They
   never see a concrete backend, so they can be tested with an in-memory one.
 - Backends depend on core and nothing above it.
-- The CLI and the TUI share `memforge-app`, and use scanner, snapshot
-  and memory directly. [ADR 0007](adr/0007-application-services.md) explains the split.
+- The CLI and the TUI share `memforge-app`, and use scanner, snapshot,
+  memory and freeze directly. [ADR 0007](adr/0007-application-services.md) explains the split.
 
 ## Backend contract
 
@@ -79,6 +82,12 @@ share, namely cancellation, progress and reading around holes, is in core too.
 
 [ADR 0005](adr/0005-scanner-algorithms.md) holds the measurements behind the
 search algorithm, the chunk size and the way candidates are stored.
+
+## Freezing
+
+A `Freezer` keeps any number of values with one thread. It writes through
+`memforge-memory` and never on its own. The [freeze engine](freeze-engine.md)
+describes the schedule, the limits and how it ends.
 
 ## Snapshots
 

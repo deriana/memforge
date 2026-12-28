@@ -11,21 +11,20 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 2 | Core and backends | Windows and Linux done, macOS untested |
 | 3 | Scanner | Done, some options are missing |
 | 4 | Memory editor | Done in the CLI, basic in the TUI |
-| 5 | Freeze engine | **Next** |
-| 6 | Protection manager | Inspection only |
+| 5 | Freeze engine | Done |
+| 6 | Protection manager | **Next**, inspection works |
 | 7 | Pointer scanner | Not started |
 | 8 | Snapshots and monitor | Snapshots done, monitor not started |
 | 9 | CLI and TUI | Done for the finished features |
 | 10 | Optimization and release | Not started for this version |
 
-## Next: phase 5
+## Next: phase 6
 
-1. A crate `memforge-freeze` with entries that can be added, removed and turned
-   on and off, each with its own interval.
-2. One scheduler thread for all entries, which writes through `memforge-memory`.
-3. Failed writes, invalid addresses and an exit of the process show up in the
-   status of the entry.
-4. Commands in the CLI and a screen in the TUI.
+1. A platform-independent model for a requested protection, checked before use.
+2. Changes with `VirtualProtectEx` and `mach_vm_protect`. Linux has no call that
+   changes another process, so it reports that this is unsupported.
+3. A record of the original protection, and a way to restore it.
+4. Commands in the CLI and a screen in the TUI, both with a confirmation.
 
 ## Gaps in finished phases
 
