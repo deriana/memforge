@@ -15,12 +15,12 @@ A cross-platform process memory scanner, inspector and editor written in Rust, f
   necessary.
 - Freeze values, so that the process cannot change them for long.
 - Change the protection of memory for a while, where the system allows it.
+- Find a value again after a restart, through paths of pointers.
 - Save and compare snapshots.
 - State openly what each operating system does and does not allow.
 
 MemForge changes memory only when you ask it to. It does not inject code, raise
-its own privileges or work around OS protections. Pointer scans are planned
-but not written yet.
+its own privileges or work around OS protections.
 
 ## Building
 
@@ -47,6 +47,7 @@ memforge memory regions 1234 --writable
 memforge scan 1234 --type i32 100 --interactive    # find a value step by step
 memforge memory write 1234 0x7ff61a2b3c40 9999      # change it
 memforge memory freeze 1234 0x7ff61a2b3c40 9999     # keep it that way
+memforge pointer scan 1234 0x7ff61a2b3c40 -o p.txt  # find it after a restart
 memforge scan 1234 --pattern "48 8B ?? ?? 89 45"
 memforge snapshot create 1234 --writable -o before.mfsnap
 memforge snapshot compare before.mfsnap after.mfsnap
@@ -66,6 +67,7 @@ what your system requires.
 | `crates/memforge-scanner` | Typed scans over several stages and byte pattern search |
 | `crates/memforge-memory` | Checked changes to memory |
 | `crates/memforge-freeze` | Keeps values from changing |
+| `crates/memforge-pointer` | Finds pointer paths and follows them |
 | `crates/memforge-protection` | Changes the protection of memory and restores it |
 | `crates/memforge-snapshot` | Snapshot files and their comparison |
 | `crates/memforge-app` | Services that the interfaces share |
@@ -81,6 +83,7 @@ each other.
 
 - [Command line guide](docs/cli.md)
 - [Terminal interface](docs/tui.md)
+- [Pointer scanning](docs/pointer-scanning.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 - [Platform support](docs/platform-support.md)

@@ -7,7 +7,7 @@ All numbers come from one machine: Windows 11, AMD Ryzen 5 4500 with 6 cores and
 |---|---|
 | Pattern algorithms, chunk sizes, one thread and many, peak memory | [ADR 0005](adr/0005-scanner-algorithms.md) |
 | Snapshot formats, writing, verifying and comparing | [ADR 0006](adr/0006-snapshot-format.md) |
-| CPU use and allocations | below |
+| CPU use, allocations and pointer scans | below |
 
 ## CPU use
 
@@ -39,11 +39,26 @@ grows with the memory being scanned, although the peak memory of a scan without
 matches does not. Whether fewer allocations would make scans faster has not been
 tested.
 
+## Pointer scans
+
+64 MiB of memory with 2 million pointers to random places, offsets up to 256
+bytes and three threads. Reading costs nothing here, so this is the speed of the
+search itself:
+
+| Depth | Time |
+|---|---|
+| 1 | 59 ms |
+| 5 | 73 ms |
+
+A real program has other patterns of pointers, and large ones have not been
+measured.
+
 ## Repeating the measurements
 
 ```sh
 cargo bench -p memforge-scanner
 cargo bench -p memforge-scanner --bench allocations
 cargo bench -p memforge-snapshot
+cargo bench -p memforge-pointer
 cargo bench -p memforge-integration-tests
 ```

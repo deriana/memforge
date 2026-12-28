@@ -6,12 +6,13 @@ memforge tui --folder snapshots
 ```
 
 It needs a terminal of at least 80 by 24 characters to be comfortable. Smaller
-ones work, but cut text off. From 100 columns on, some lists have more columns.
+ones work, but cut text off. From 100 columns on, some lists have more columns
+and the screens have longer names.
 `?` shows all keys.
 
 | Key | Action |
 |---|---|
-| `1` to `7`, `Tab` | Switch between screens |
+| `1` to `8`, `Tab` | Switch between screens |
 | Arrows, `PgUp`, `PgDn`, `Home`, `End` | Move |
 | `/` | Filter the list |
 | `Esc` | Cancel the running operation, or go back |
@@ -40,12 +41,19 @@ begins a new one. The first 1000 results are listed, but all of them are kept.
 If a scan fails or is cancelled, the results of the one before remain. `w`
 changes the value of the selected result, after you have confirmed it. `f`
 freezes it, which means that MemForge writes the value again whenever the
-process changes it.
+process changes it. `p` looks for pointer paths to it.
 
 **Freeze.** All frozen values with their current value and status. `Space` turns
 one on or off and `a` all of them. `e` changes the value, `i` the interval in
 milliseconds, and `d` lets the value go. Detaching ends all of them. The
 [freeze engine](freeze-engine.md) has more details.
+
+**Pointers.** Paths that lead to a value, and where they lead now. They stay when
+you detach. After the program was started again, attach to it and press `r` to
+follow them. `k` keeps only the paths with the same target as the selected one.
+`s` saves the list in the folder for snapshots, under the name of the program, and
+`l` loads it. `Enter` shows the bytes at the target. The search uses the default
+[limits](pointer-scanning.md#limits); the command line can change them.
 
 **Snapshots.** `c` saves the regions that the memory screen shows, after you
 have confirmed it. `Enter` checks whether a file is intact. To compare two

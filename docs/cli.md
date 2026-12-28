@@ -16,15 +16,17 @@
 | `memforge memory protect <PID> <ADDRESS> <RWX>` | Change the protection of memory |
 | `memforge scan <PID> [CONDITION]` | Search for typed values |
 | `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
+| `memforge pointer scan <PID> <ADDRESS>` | Find paths of pointers to an address |
+| `memforge pointer check <PID> <FILE>` | Follow a list of paths again |
+| `memforge pointer resolve <PID> <PATH>` | Show each step of a path |
 | `memforge snapshot create <PID>` | Save memory to a file |
 | `memforge snapshot inspect <FILE>` | Metadata and integrity |
 | `memforge snapshot compare <OLD> <NEW>` | Differences |
 | `memforge snapshot export <FILE> <RANGE> -o <OUT>` | Raw bytes of a part |
 
 Region filters such as `--writable`, `--private`, `--protection r--` and
-`--region <TEXT>` work for
-`memory regions`, `scan` and `snapshot create`. If several are given, a region
-has to meet all of them.
+`--region <TEXT>` work for `memory regions`, `scan` and `snapshot create`. If
+several are given, a region has to meet all of them.
 
 ## Finding a value
 
@@ -87,6 +89,33 @@ looks in milliseconds, from 10 to 3600000. The other options are the ones of
 If a write fails, the reason is shown once and MemForge tries again. See the
 [freeze engine](freeze-engine.md) for the details.
 
+## Finding a value again after a restart
+
+```sh
+memforge pointer scan 1234 0x7ff61a2b3c40 -o paths.txt
+```
+
+This finds paths such as `game.exe+0x1a40,0x10,0x8` from the program to the
+value. After the program was started again, follow them with its new pid:
+
+```sh
+memforge pointer check 5678 paths.txt
+memforge pointer check 5678 paths.txt --target 0x1c2a3b4d5e8 -o better.txt
+```
+
+The first command lists the most common targets. Once you know which one holds
+the value, the second one keeps only the paths that lead there. `--broken` also
+shows the paths that lead nowhere, and why.
+
+- If there are too many paths, use a smaller `--max-offset`, such as `512`, or
+  `--module game.exe`.
+- If there are none, try a higher `--depth`, or `--all-memory` to include
+  pointers that the process cannot write.
+- A snapshot file can take the place of the pid.
+
+[Pointer scanning](pointer-scanning.md) explains how the search works and what it
+misses.
+
 ## Changing the protection
 
 ```sh
@@ -125,8 +154,9 @@ With `--json`, every result is one document on a line of its own:
 
 - `schema` rises if a change could break a script. New fields do not raise it.
 - `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
-  `memory`, `written`, `freeze`, `protection`, `scan`, `pattern_scan`, `snapshot`,
-  `snapshot_created`, `comparison` and `exported`.
+  `memory`, `written`, `freeze`, `protection`, `scan`, `pattern_scan`,
+  `pointer_scan`, `pointer_check`, `pointer`, `snapshot`, `snapshot_created`,
+  `comparison` and `exported`.
 - Addresses, scanned values and start times are strings, because many JSON
   readers cannot hold every 64-bit number.
 - What the system did not reveal is `null`.
@@ -146,7 +176,7 @@ With `--json`, every result is one document on a line of its own:
 | 2 | Wrong arguments or input, or a limit was exceeded |
 | 3 | Permission denied |
 | 4 | The process does not exist, has exited or is a different one |
-| 5 | A snapshot file is damaged or unknown |
+| 5 | A snapshot or a list of paths is damaged or unknown |
 | 6 | Not supported on this system |
 | 130 | Cancelled |
 

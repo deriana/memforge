@@ -49,6 +49,8 @@ its paths and the layout of its memory. It may be hostile. For that reason:
 - `memforge-core` forbids `unsafe`. In the backends, each `unsafe` block has to
   state why it is sound.
 - The backends ask the OS only for the access that reading requires.
+- Pointers from another process are only followed into memory that is mapped, and
+  searches have limits for depth and size.
 - A length from a snapshot file is checked before it is used for an allocation,
   and compressed data can only expand to a fixed size.
 - Control characters and marks that reverse the reading direction are replaced

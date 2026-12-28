@@ -17,6 +17,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-memory` | Checked changes to memory | Phase 4 of version 2, done |
 | `memforge-freeze` | Keeps values from changing | Phase 5 of version 2, done |
 | `memforge-protection` | Changes protections and restores them | Phase 6 of version 2, done |
+| `memforge-pointer` | Finds and follows pointer paths | Phase 7 of version 2, done |
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
@@ -32,17 +33,18 @@ Arrows point from a crate to what it depends on.
        /     |      \  \
       /      |       \  freeze
      /       |        \  /
- scanner  snapshot  memory  protection  platform
-       \     |      /        /           /    \
-        \    |     /        /    platform-windows, -linux, -macos
-         \   |    /        /            /
-            core  <--------------------
+ scanner  snapshot  memory  protection  pointer  platform
+       \     |      /        /           /        /    \
+        \    |     /        /           /   platform-windows, -linux, -macos
+         \   |    /        /           /         /
+            core  <-----------------------------
 ```
 
 - Core depends on no other MemForge crate and on no OS API.
-- Scanner, snapshot, memory and protection reach a process only through the
-  traits in core. They never see a concrete backend, so they can be tested with
-  an in-memory one.
+- Scanner, snapshot, memory, protection and pointer reach a process only through
+  the traits in core. They never see a concrete backend, so they can be tested
+  with an in-memory one. `SnapshotMemory` is such a stand-in, too: it makes a
+  snapshot readable like a process.
 - Backends depend on core and nothing above it.
 - The CLI and the TUI share `memforge-app`, and use the crates below it directly.
   [ADR 0007](adr/0007-application-services.md) explains the split.

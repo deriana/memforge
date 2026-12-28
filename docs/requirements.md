@@ -79,11 +79,24 @@ macOS has never been run, so nothing is verified there. See
 | Never silently, separate from writing, no code injection | Verified |
 | Protection manager in the TUI | Verified, part of the memory screen |
 
+## Pointer scanner (3.8)
+
+| Requirement | Status |
+|---|---|
+| Find pointers of 32 and 64 bits, check that they point to mapped memory | Verified |
+| Paths of several pointers with positive and negative offsets | Verified |
+| Bases relative to a module, or a fixed address | Verified |
+| Follow and check paths again, also after a restart | Verified |
+| Compare paths across snapshots | Verified |
+| Limits for depth, offsets, pointers and paths, filter for modules | Verified |
+| Parallel, progress, cancellation | Verified |
+| Filter for the searched memory | In progress: writable or all of it |
+| Pointer scanner in the TUI | Verified, with the default limits only |
+
 ## Not started
 
 | Requirement | Status |
 |---|---|
-| Pointer scanner (3.8) | Pending |
 | Monitor for selected addresses (3.10) | Pending |
 
 ## Snapshots (3.9)
@@ -92,7 +105,7 @@ macOS has never been run, so nothing is verified there. See
 |---|---|
 | Create, save, load, compare, export, verify | Verified |
 | Compare memory mappings | Verified |
-| Pointer candidates | Pending, needs the pointer scanner |
+| Pointer candidates | Verified, found in the snapshot instead of stored in it |
 
 ## Platforms (2, 5)
 

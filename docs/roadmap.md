@@ -13,25 +13,24 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 4 | Memory editor | Done in the CLI, basic in the TUI |
 | 5 | Freeze engine | Done |
 | 6 | Protection manager | Done, not possible on Linux |
-| 7 | Pointer scanner | **Next** |
-| 8 | Snapshots and monitor | Snapshots done, monitor not started |
+| 7 | Pointer scanner | Done |
+| 8 | Snapshots and monitor | **Next**, snapshots work |
 | 9 | CLI and TUI | Done for the finished features |
 | 10 | Optimization and release | Not started for this version |
 
-## Next: phase 7
+## Next: phase 8
 
-1. A crate `memforge-pointer` that finds values which point into mapped memory,
-   for 32-bit and 64-bit processes.
-2. Paths from a module to an address, with limits for depth, offset and number of
-   results.
-3. Checking paths again, also after the process was restarted.
-4. Commands in the CLI and a screen in the TUI.
+1. A monitor for selected addresses that shows the current, previous, lowest and
+   highest value, how often it changed and when.
+2. Limits for the number of addresses, the interval and the history.
+3. A command in the CLI and a screen in the TUI.
 
 ## Gaps in finished phases
 
 - Scanner: pointer-sized integers, increased by and decreased by, a tolerance
   for floats, saving and loading results.
-- TUI: a filter for an exact protection.
+- Writing and freezing take an address. A pointer path has to be resolved first.
+- TUI: a filter for an exact protection, and limits for the pointer scan.
 - TUI: an editor screen that works without a scan.
 
 ## After the PRD
