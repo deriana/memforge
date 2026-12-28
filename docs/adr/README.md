@@ -20,5 +20,6 @@ the old one is marked as superseded.
 | [0012: Pointer paths are searched backwards with a sorted index](0012-pointer-search.md) | Accepted |
 | [0013: Scan results are saved as text for one run of a process](0013-saved-scan-results.md) | Accepted |
 | [0014: Agents reach chosen processes through a local MCP server](0014-access-for-agents.md) | Accepted |
+| [0015: A window for one task](0015-a-window-for-one-task.md) | Accepted |
 
 Records 0001 to 0008 refer to [version 1 of the PRD](../PRD-v1.md).

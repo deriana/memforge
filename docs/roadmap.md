@@ -36,19 +36,21 @@ pushed. Version 1.0 also requires macOS to be tested, so the first release is
 
 - **Access for AI agents** is done, see [AI agents](mcp.md). It was tested with a
   client of our own, but not with a real agent yet.
+- **A window** is done, see [the window](gui.md). It was opened on Windows, but only
+  compiled for Linux and macOS.
 
 ## Open points
 
 - **The macOS backend has never run.** It compiles, but it needs a Mac or a CI
   runner before it can be called supported.
-- **CI and the release workflow have never run**, because the repository has not
-  been pushed.
+- **The release workflow has never run**, because there is no version tag yet.
 - **BSD has no backend**, as decided in
   [ADR 0004](adr/0004-no-bsd-backend-yet.md). Android compiles but is untested.
 - **Benchmarks** were only run on one Windows machine, see
   [performance](performance.md).
-- **The terminal interface** was tried in a real terminal on Linux only. On
-  Windows its tests pass, but they draw to memory.
+- **The terminal interface** was used in a real terminal on Linux only. On Windows
+  it was opened once and listed the processes. Its tests pass there, but they draw to
+  memory.
 
 ## Prototype
 
@@ -59,7 +61,7 @@ uses older types. The finished crates replaced it, so it can be deleted.
 ## Before a release
 
 1. Go through the required parts of the [test plan](test-plan.md).
-2. Push the repository and let CI pass, above all on macOS.
+2. Let CI pass, above all on macOS.
 3. Update [platform support](platform-support.md) with the results.
 4. Set the date in the [changelog](../CHANGELOG.md) and the supported version in
    the [security policy](../SECURITY.md).

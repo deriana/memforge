@@ -35,7 +35,8 @@ can change, exit and lose memory at any moment. It is in
 `crates/memforge-scanner/tests/common`, and `crates/memforge-app/tests/common` adds a
 `Platform` with such processes.
 The terminal interface is tested by pressing keys and reading the screen, see
-`crates/memforge-tui/src/tests.rs`.
+`crates/memforge-tui/src/tests.rs`. The window is tested by clicking on the texts
+that it draws, see `crates/memforge-gui/src/tests.rs`.
 
 Backends for other systems can at least be compiled:
 
@@ -85,12 +86,12 @@ The steps are in the [roadmap](roadmap.md#before-a-release). A tag such as `v0.1
 starts the release workflow, which tests and builds every target and creates a
 draft. A person checks and publishes it.
 
-Each archive contains `THIRD-PARTY.txt` with the licenses of all packages in the
-program. To see it:
+Each archive contains `THIRD-PARTY.txt` with the licenses of all packages in its
+programs. To see it:
 
 ```sh
-python scripts/third-party-licenses.py x86_64-pc-windows-msvc
+python scripts/third-party-licenses.py x86_64-pc-windows-msvc memforge-cli memforge-gui
 ```
 
-A few packages for macOS come without a license file. They are listed with their
+Some packages come without a license file. They are listed with their
 license and repository.

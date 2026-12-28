@@ -31,7 +31,14 @@ Use a program that you own and that runs offline, and save its data first.
 - [ ] Change a protection on the test program, then quit: it is restored
 - [ ] The same with `memforge memory protect` and Ctrl+C
 
-## 3. An AI agent (required for `memforge mcp`)
+## 3. The window on Windows (required for `memforge-gui`)
+
+- [ ] The steps of [the window](gui.md) work with a real program, from choosing it to a
+      frozen value
+- [ ] Everything is readable at the smallest and at full size, in light and dark mode
+- [ ] Closing the window lets a frozen value go
+
+## 4. An AI agent (required for `memforge mcp`)
 
 - [ ] Set it up as in [AI agents](mcp.md) without `--write`. The agent finds a value
       and cannot change it
@@ -39,15 +46,15 @@ Use a program that you own and that runs offline, and save its data first.
 - [ ] Asked about a process that was not allowed, the agent gets nowhere
 - [ ] A frozen value is let go when the agent's program is closed
 
-## 4. Other systems (required for a release)
+## 5. Other systems (required for a release)
 
-- [ ] CI passes after the first push, on Windows, Linux and macOS
+- [ ] CI passes on Windows, Linux and macOS
 - [ ] The audit workflow finds no vulnerability
 - [ ] The release workflow creates a draft, and its archive for Windows runs on a
       computer without Rust
 - [ ] Attaching to a program on a real Mac, or macOS stays marked as untested
 
-## 5. Good to have
+## 6. Good to have
 
 - [ ] A 32-bit program
 - [ ] A program with more than 4 GiB of memory
@@ -57,9 +64,9 @@ Use a program that you own and that runs offline, and save its data first.
 
 ## When is it usable?
 
-- **For yourself:** parts 1 and 2 are done.
-- **With agents:** part 3 is done as well.
-- **For others, as version 0.1.0:** part 4 is done, too.
+- **For yourself:** part 1 is done, and part 2 or 3 for the interface that you use.
+- **With agents:** part 4 is done as well.
+- **For others, as version 0.1.0:** part 5 is done, too.
 
 Anything that fails becomes an issue with the steps to repeat it, and a test if the
 test program can show the problem.

@@ -52,4 +52,6 @@ Planned as version 0.1.0.
   filtered by an exact protection.
 - `memforge mcp` lets AI agents find and change values in processes that the user
   chose, through the Model Context Protocol.
+- `memforge-gui`, a window that leads from choosing a program to changing or freezing
+  a number in it.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

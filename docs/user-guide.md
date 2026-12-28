@@ -1,8 +1,9 @@
 # User guide
 
 This guide follows one example from beginning to end: a number in a program that
-you own is 128, and you want it to be 9999. The [command line](cli.md) and the
-[terminal interface](tui.md) have guides of their own with every option.
+you own is 128, and you want it to be 9999. [The window](gui.md) is the
+easiest way to do that. This guide uses the terminal interface, which can do more. The
+[command line](cli.md) and the [terminal interface](tui.md) have guides of their own with every option.
 
 ## Before you begin
 

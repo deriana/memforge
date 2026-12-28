@@ -120,6 +120,14 @@ macOS has never been run, so nothing is verified there. See
 | Find, read, change and freeze values through MCP | Verified with a test client, not with a real agent |
 | Off by default, limited to chosen processes, read-only unless allowed | Verified |
 
+## Window (not in the PRD)
+
+| Requirement | Status |
+|---|---|
+| Find, change and freeze a number with the mouse | Verified by tests that click on what is drawn |
+| Opens on Windows | Verified once by hand. Its use with a real program was not tried |
+| Opens on Linux and macOS | Only compiled |
+
 ## Release (8 to 14)
 
 | Requirement | Status |

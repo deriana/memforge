@@ -15,7 +15,8 @@
 - Reading and writing are separate kinds of access. Whatever only reads cannot
   write, and on Windows it does not even ask for the right to.
 - Every change has to be confirmed. A script does so with `--yes`, and
-  `memforge mcp` needs `--write`.
+  `memforge mcp` needs `--write`. In the window, the button is the confirmation, and
+  the change can be undone.
 - Only memory that the process itself may write is changed. Shared memory needs
   a separate permission.
 - The terminal interface refuses to write if the pid belongs to another process

@@ -42,6 +42,7 @@ cargo install --path crates/memforge-cli
 ## Using it
 
 ```sh
+memforge-gui                                       # window
 memforge tui                                       # terminal interface
 memforge capabilities                              # what works on this system
 memforge process list --filter firefox
@@ -79,6 +80,7 @@ what your system requires.
 | `crates/memforge-cli` | The `memforge` program |
 | `crates/memforge-tui` | The terminal interface |
 | `crates/memforge-mcp` | The server for AI agents |
+| `crates/memforge-gui` | The window |
 | `tests/integration` | Tests against a process with known memory contents |
 | `scripts` | Lists the licenses of the dependencies |
 | `docs` | Requirements, architecture and decision records |
@@ -90,6 +92,7 @@ each other.
 
 - [User guide](docs/user-guide.md), with an example from beginning to end
 - [Command line guide](docs/cli.md)
+- [Window](docs/gui.md)
 - [Terminal interface](docs/tui.md)
 - [AI agents](docs/mcp.md)
 - [Pointer scanning](docs/pointer-scanning.md)

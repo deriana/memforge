@@ -23,6 +23,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
 | `memforge-mcp` | Server for AI agents, started by `memforge mcp` | After version 2, done |
+| `memforge-gui` | Window, a program of its own | After version 2, done |
 
 ## Dependencies
 
@@ -44,6 +45,8 @@ Arrows point from a crate to what it depends on.
 
 `memforge-monitor`, which the CLI and the TUI use, depends only on core.
 `memforge-mcp` stands next to the TUI. The CLI starts both.
+`memforge-gui` uses the same services, but nothing depends on it, see
+[ADR 0015](adr/0015-a-window-for-one-task.md).
 
 - Core depends on no other MemForge crate and on no OS API.
 - Scanner, snapshot, memory, protection, pointer and monitor reach a process only
