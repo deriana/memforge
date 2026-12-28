@@ -29,4 +29,9 @@ Planned as version 0.1.0.
   interface. Read-only and shared memory is protected.
 - `memforge-freeze`: values can be kept from changing, with
   `memforge memory freeze` or on the freeze screen of the terminal interface.
+- `memforge-protection`: the protection of memory can be changed for a while, with
+  `memforge memory protect` or on the memory screen of the terminal interface.
+  Not available on Linux.
+- Regions show their initial protection and copy-on-write on Windows, and can be
+  filtered by an exact protection.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

@@ -16,6 +16,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-snapshot` | Snapshot format and comparison | 5, done |
 | `memforge-memory` | Checked changes to memory | Phase 4 of version 2, done |
 | `memforge-freeze` | Keeps values from changing | Phase 5 of version 2, done |
+| `memforge-protection` | Changes protections and restores them | Phase 6 of version 2, done |
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
@@ -31,29 +32,32 @@ Arrows point from a crate to what it depends on.
        /     |      \  \
       /      |       \  freeze
      /       |        \  /
- scanner  snapshot  memory      platform
-       \     |      /            /    \
-        \    |     /     platform-windows, -linux, -macos
-         \   |    /             /
-            core  <------------
+ scanner  snapshot  memory  protection  platform
+       \     |      /        /           /    \
+        \    |     /        /    platform-windows, -linux, -macos
+         \   |    /        /            /
+            core  <--------------------
 ```
 
 - Core depends on no other MemForge crate and on no OS API.
-- Scanner, snapshot and memory reach a process only through the traits in core. They
-  never see a concrete backend, so they can be tested with an in-memory one.
+- Scanner, snapshot, memory and protection reach a process only through the
+  traits in core. They never see a concrete backend, so they can be tested with
+  an in-memory one.
 - Backends depend on core and nothing above it.
-- The CLI and the TUI share `memforge-app`, and use scanner, snapshot,
-  memory and freeze directly. [ADR 0007](adr/0007-application-services.md) explains the split.
+- The CLI and the TUI share `memforge-app`, and use the crates below it directly.
+  [ADR 0007](adr/0007-application-services.md) explains the split.
 
 ## Backend contract
 
-A backend implements three traits from core:
+A backend implements up to four traits from core:
 
 - `Platform` lists processes, reports capabilities and attaches to a process.
 - `ProcessMemory` is an attached process. It lists regions and reads memory,
   and detaches when it is dropped.
 - `WritableMemory` adds writing and has to be requested separately. Only
   `memforge-memory` uses it, see [ADR 0009](adr/0009-writing-memory.md).
+- `ProtectableMemory` changes the protection and is separate as well. Only
+  `memforge-protection` uses it, see [ADR 0011](adr/0011-changing-protection.md).
 
 [ADR 0002](adr/0002-handle-based-backend.md) explains the split.
 

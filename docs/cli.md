@@ -13,6 +13,7 @@
 | `memforge memory read <PID> <ADDRESS>` | Memory as hexadecimal numbers |
 | `memforge memory write <PID> <ADDRESS> <VALUE>` | Change a value in memory |
 | `memforge memory freeze <PID> <ADDRESS> <VALUE>` | Keep a value from changing |
+| `memforge memory protect <PID> <ADDRESS> <RWX>` | Change the protection of memory |
 | `memforge scan <PID> [CONDITION]` | Search for typed values |
 | `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
 | `memforge snapshot create <PID>` | Save memory to a file |
@@ -20,7 +21,8 @@
 | `memforge snapshot compare <OLD> <NEW>` | Differences |
 | `memforge snapshot export <FILE> <RANGE> -o <OUT>` | Raw bytes of a part |
 
-Region filters such as `--writable`, `--private` and `--region <TEXT>` work for
+Region filters such as `--writable`, `--private`, `--protection r--` and
+`--region <TEXT>` work for
 `memory regions`, `scan` and `snapshot create`. If several are given, a region
 has to meet all of them.
 
@@ -85,6 +87,26 @@ looks in milliseconds, from 10 to 3600000. The other options are the ones of
 If a write fails, the reason is shown once and MemForge tries again. See the
 [freeze engine](freeze-engine.md) for the details.
 
+## Changing the protection
+
+```sh
+memforge memory protect 1234 0x7ff61a2b3000 r-- --length 8K
+```
+
+The protection consists of `r`, `w` and `x`, with `-` for what is not allowed.
+`none` forbids everything. An operating system can only protect whole pages,
+usually 4 KiB, so more memory than asked for can be affected. MemForge shows
+exactly what will change and asks first.
+
+The old protection is restored when you press Ctrl+C. With `--keep`, MemForge
+ends at once and leaves the change in place.
+
+- MemForge does not make memory executable, and it does not make program code
+  writable.
+- Shared memory is only made writable with `--allow-shared`.
+- A process crashes if it uses memory in a way that is no longer allowed.
+- Linux does not offer this for other processes.
+
 ## Snapshots
 
 Creating a snapshot has to be confirmed. In a script, `--yes` does that. See the
@@ -103,7 +125,7 @@ With `--json`, every result is one document on a line of its own:
 
 - `schema` rises if a change could break a script. New fields do not raise it.
 - `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
-  `memory`, `written`, `freeze`, `scan`, `pattern_scan`, `snapshot`,
+  `memory`, `written`, `freeze`, `protection`, `scan`, `pattern_scan`, `snapshot`,
   `snapshot_created`, `comparison` and `exported`.
 - Addresses, scanned values and start times are strings, because many JSON
   readers cannot hold every 64-bit number.
@@ -112,7 +134,8 @@ With `--json`, every result is one document on a line of its own:
   `{"schema":1,"error":{"kind":"process_not_found","message":"…"}}`. Wrong
   arguments are the exception and are reported as text.
 - An interactive scan prints one document per condition. `process watch` prints
-  one per event, and `memory freeze` one whenever its status changes.
+  one per event, `memory freeze` one whenever its status changes, and
+  `memory protect` one for the change and one for its end.
 
 ## Exit codes
 
@@ -128,8 +151,8 @@ With `--json`, every result is one document on a line of its own:
 | 130 | Cancelled |
 
 Ctrl+C cancels a running operation. No partial file is left behind, and an
-interactive scan keeps its earlier results. `process watch` and
-`memory freeze` end with code 0.
+interactive scan keeps its earlier results. `process watch`,
+`memory freeze` and `memory protect` end with code 0.
 
 ## Diagnostics
 

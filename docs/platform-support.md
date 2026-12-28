@@ -21,11 +21,11 @@ not run yet.
 
 ## What each backend uses
 
-| | Processes | Regions | Reading | Writing |
-|---|---|---|---|---|
-| Windows | Tool Help snapshot | `VirtualQueryEx` | `ReadProcessMemory` | `WriteProcessMemory` |
-| Linux, Android | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` | `process_vm_writev` |
-| macOS | `libproc` | `mach_vm_region` | `mach_vm_read_overwrite` | `mach_vm_write` |
+| | Processes | Regions | Reading | Writing | Protection |
+|---|---|---|---|---|---|
+| Windows | Tool Help snapshot | `VirtualQueryEx` | `ReadProcessMemory` | `WriteProcessMemory` | `VirtualProtectEx` |
+| Linux, Android | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` | `process_vm_writev` | unsupported |
+| macOS | `libproc` | `mach_vm_region` | `mach_vm_read_overwrite` | `mach_vm_write` | `mach_vm_protect` |
 
 To see what the backend reports on your machine:
 
@@ -37,8 +37,9 @@ cargo run -p memforge-platform --example inspect -- <PID>  # regions of one proc
 ## Windows
 
 - Attaching asks for the right to query, read and wait for the process, and
-  nothing else. The rights to write are only requested for a change. Processes of other users usually require an elevated MemForge,
-  and protected processes refuse access even then.
+  nothing else. The rights to write or to change a protection are only
+  requested when needed. Processes of other users usually require an elevated
+  MemForge, and protected processes refuse access even then.
 - `ReadProcessMemory` fails for a whole range if one page is inaccessible. The
   backend then reads page by page up to that point.
 - `WriteProcessMemory` would make read-only pages writable by itself. The backend
@@ -62,6 +63,8 @@ cargo run -p memforge-platform --example inspect -- <PID>  # regions of one proc
 - Kernel threads have no memory of their own and cannot be attached to.
 - User names come from `/etc/passwd`. Accounts from a directory service appear
   as a number.
+- The protection of another process cannot be changed. `mprotect` only works on
+  the calling process.
 - x32 programs are reported with an unknown architecture.
 
 ## macOS

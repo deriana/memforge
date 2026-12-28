@@ -23,9 +23,9 @@ macOS has never been run, so nothing is verified there. See
 | Requirement | Status |
 |---|---|
 | Address, size, protection, state, type, sharing, backing file | Verified |
-| Original or allocation protection | Pending |
+| Allocation protection and copy-on-write | Verified on Windows, other systems do not say |
 | Filters for readable, writable, executable, private and module regions | Verified |
-| Filters for an exact protection, such as read-only | Pending |
+| Filters for an exact protection, such as read-only | Verified in the CLI |
 
 ## Scanner (3.3, 3.4)
 
@@ -65,11 +65,24 @@ macOS has never been run, so nothing is verified there. See
 | Freeze manager in the TUI | Verified |
 | Several values at once in the CLI | Pending, one per command |
 
+## Protection management (3.7)
+
+| Requirement | Status |
+|---|---|
+| Show read, write, execute, no access, guard pages and copy-on-write | Verified |
+| Check a request, refuse unsupported changes | Verified |
+| Change with `VirtualProtectEx` | Verified |
+| Change with `mach_vm_protect` | Implemented, not run |
+| Linux | Reported as unsupported, there is no such call |
+| Report the previous protection and restore it | Verified |
+| Restore on Ctrl+C in the CLI | Implemented, only the restoring itself is tested |
+| Never silently, separate from writing, no code injection | Verified |
+| Protection manager in the TUI | Verified, part of the memory screen |
+
 ## Not started
 
 | Requirement | Status |
 |---|---|
-| Protection management (3.7) | In progress: inspection only |
 | Pointer scanner (3.8) | Pending |
 | Monitor for selected addresses (3.10) | Pending |
 

@@ -29,6 +29,11 @@ only readable, writable, executable, private or module regions. `Enter` shows
 the bytes at the start of a region, with `??` for the ones that cannot be read.
 While the process is being watched, the list follows its changes.
 
+`c` changes the protection of the selected region, after you have confirmed it.
+The list then shows both, such as `r-- was rw-`. `u` restores it, and so do
+detaching and quitting. The [command line guide](cli.md#changing-the-protection)
+lists what is not possible.
+
 **Scanner.** `t` chooses the type and `e` the [condition](cli.md#finding-a-value).
 `Enter` starts the scan. Every further scan narrows the results down until `n`
 begins a new one. The first 1000 results are listed, but all of them are kept.

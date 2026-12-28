@@ -25,6 +25,8 @@ A `MemoryRegion` is a range with the same attributes throughout.
 | State | `committed`, or `reserved` address space without storage |
 | Type | `anonymous`, `mapped`, `image` or `unknown` |
 | Permissions | Read, write and execute |
+| Initial permissions | What the memory was allocated with. Only Windows says |
+| Copy-on-write | Whether the first write to a page makes a private copy. Only Windows says |
 | Shared | Whether other processes see writes, if the OS says |
 | Guarded | Touching it raises a fault in the target |
 | Backing | The file or module behind it |

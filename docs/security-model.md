@@ -27,6 +27,16 @@
 [ADR 0009](adr/0009-writing-memory.md) explains the reasons and the gaps that
 remain.
 
+## Changing the protection
+
+- It is separate from writing, has to be confirmed and is shown while it lasts.
+- MemForge does not make memory executable and does not make program code
+  writable. That rules out injecting code this way.
+- The old protection is restored at the end, unless the user asks to keep the
+  change. That is not possible if MemForge is killed.
+
+[ADR 0011](adr/0011-changing-protection.md) has the details.
+
 ## Untrusted input
 
 Another process controls everything MemForge reads from it, including its name,

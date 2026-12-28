@@ -14,12 +14,13 @@ A cross-platform process memory scanner, inspector and editor written in Rust, f
 - Change values, with checks that keep a mistake from doing more harm than
   necessary.
 - Freeze values, so that the process cannot change them for long.
+- Change the protection of memory for a while, where the system allows it.
 - Save and compare snapshots.
 - State openly what each operating system does and does not allow.
 
 MemForge changes memory only when you ask it to. It does not inject code, raise
-its own privileges or work around OS protections. Changing the protection of
-memory and pointer scans are planned but not written yet.
+its own privileges or work around OS protections. Pointer scans are planned
+but not written yet.
 
 ## Building
 
@@ -65,6 +66,7 @@ what your system requires.
 | `crates/memforge-scanner` | Typed scans over several stages and byte pattern search |
 | `crates/memforge-memory` | Checked changes to memory |
 | `crates/memforge-freeze` | Keeps values from changing |
+| `crates/memforge-protection` | Changes the protection of memory and restores it |
 | `crates/memforge-snapshot` | Snapshot files and their comparison |
 | `crates/memforge-app` | Services that the interfaces share |
 | `crates/memforge-cli` | The `memforge` program |
