@@ -16,6 +16,7 @@ memforge-platform-macos = { path = "crates/memforge-platform-macos" }
 memforge-platform-windows = { path = "crates/memforge-platform-windows" }
 memforge-scanner = { path = "crates/memforge-scanner" }
 
+criterion = { version = "0.7", default-features = false }
 libc = "0.2"
 mach2 = "0.8"
 memchr = "2"

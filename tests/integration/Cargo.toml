@@ -16,10 +16,16 @@ bench = false
 [lib]
 bench = false
 
+[[bench]]
+name = "native"
+harness = false
+
 [dev-dependencies]
+criterion.workspace = true
 memforge-core.workspace = true
 memforge-platform.workspace = true
 memforge-scanner.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true
