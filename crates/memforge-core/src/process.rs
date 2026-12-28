@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::address::PointerWidth;
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProcessId(u32);
@@ -79,6 +80,17 @@ impl ProcessInfo {
             owner: None,
             start_time: None,
         }
+    }
+
+    /// Size of a pointer in the process. Fails if its architecture is unknown.
+    pub fn pointer_width(&self) -> Result<PointerWidth> {
+        let architecture = self.architecture.ok_or_else(|| {
+            Error::InvalidInput(
+                "the size of a pointer is unknown, because the architecture of the process is"
+                    .into(),
+            )
+        })?;
+        Ok(architecture.pointer_width())
     }
 
     pub fn identity(&self) -> ProcessIdentity {

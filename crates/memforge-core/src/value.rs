@@ -6,7 +6,9 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::address::PointerWidth;
 use crate::error::{Error, Result};
+use crate::process::ProcessInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryDataType {
@@ -95,6 +97,39 @@ impl FromStr for MemoryDataType {
                 )));
             }
         })
+    }
+}
+
+/// A type as a user names it, which may depend on the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeName {
+    Fixed(MemoryDataType),
+    /// An unsigned integer as large as a pointer of the process.
+    PointerSized,
+}
+
+impl TypeName {
+    /// The type that is meant for values of `process`.
+    pub fn resolve(self, process: &ProcessInfo) -> Result<MemoryDataType> {
+        match self {
+            Self::Fixed(data_type) => Ok(data_type),
+            Self::PointerSized => Ok(match process.pointer_width()? {
+                PointerWidth::Bits32 => MemoryDataType::U32,
+                PointerWidth::Bits64 => MemoryDataType::U64,
+            }),
+        }
+    }
+}
+
+impl FromStr for TypeName {
+    type Err = Error;
+
+    /// `ptr`, or the name of a [`MemoryDataType`].
+    fn from_str(text: &str) -> Result<Self> {
+        if text.eq_ignore_ascii_case("ptr") {
+            return Ok(Self::PointerSized);
+        }
+        text.parse().map(Self::Fixed)
     }
 }
 
@@ -316,6 +351,25 @@ mod tests {
             assert_eq!(data_type.width().unwrap_or(1), bytes.len());
             assert_eq!(Value::decode(data_type, &bytes), Some(value));
         }
+    }
+
+    #[test]
+    fn the_process_decides_on_the_size_of_a_pointer() {
+        use crate::process::{ProcessArchitecture, ProcessId};
+
+        let mut process = ProcessInfo::new(ProcessId::new(1), "a");
+        let pointer: TypeName = "PTR".parse().unwrap();
+        assert!(pointer.resolve(&process).is_err());
+        let fixed: TypeName = "f32".parse().unwrap();
+        assert_eq!(fixed.resolve(&process).unwrap(), MemoryDataType::F32);
+        for (architecture, expected) in [
+            (ProcessArchitecture::X86, MemoryDataType::U32),
+            (ProcessArchitecture::Arm64, MemoryDataType::U64),
+        ] {
+            process.architecture = Some(architecture);
+            assert_eq!(pointer.resolve(&process).unwrap(), expected);
+        }
+        assert!("pointer to something".parse::<TypeName>().is_err());
     }
 
     #[test]

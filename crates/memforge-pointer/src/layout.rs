@@ -88,16 +88,11 @@ impl Resolution {
 impl Layout {
     /// The current layout of a running process.
     pub fn new(memory: &dyn ProcessMemory) -> Result<Self> {
-        let width = memory.process().architecture.ok_or_else(|| {
-            Error::InvalidInput(
-                "the size of a pointer is unknown, because the architecture of the process is"
-                    .into(),
-            )
-        })?;
+        let width = memory.process().pointer_width()?;
         let regions = memory.regions()?;
         let (modules, parts) = modules(&regions);
         Ok(Self {
-            width: width.pointer_width(),
+            width,
             modules,
             parts,
             readable: readable_ranges(&regions)?,

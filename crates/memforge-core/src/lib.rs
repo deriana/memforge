@@ -27,4 +27,4 @@ pub use process::{
 pub use region::{
     MemoryPermissions, MemoryRegion, MemoryState, MemoryType, RegionChanges, RegionFilter,
 };
-pub use value::{MemoryDataType, Value};
+pub use value::{MemoryDataType, TypeName, Value};
