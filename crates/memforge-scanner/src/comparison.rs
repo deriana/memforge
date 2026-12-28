@@ -31,6 +31,50 @@ pub enum Comparison {
 }
 
 impl Comparison {
+    /// Parses user input for values of type `data_type`.
+    ///
+    /// A value alone or after `=` stands for [`Exact`](Self::Exact). `>`, `>=`,
+    /// `<` and `<=` compare with a value, and `1..10` includes both ends. The
+    /// other conditions are written as their names, such as `unchanged`. Byte
+    /// arrays take a [`Pattern`].
+    pub fn parse(data_type: MemoryDataType, text: &str) -> Result<Self> {
+        let text = text.trim();
+        let by_name = match text.to_ascii_lowercase().as_str() {
+            "unknown" => Some(Self::Unknown),
+            "increased" => Some(Self::Increased),
+            "decreased" => Some(Self::Decreased),
+            "changed" => Some(Self::Changed),
+            "unchanged" => Some(Self::Unchanged),
+            _ => None,
+        };
+        if let Some(comparison) = by_name {
+            return Ok(comparison);
+        }
+        if data_type == MemoryDataType::Bytes {
+            let pattern = text.strip_prefix('=').unwrap_or(text);
+            return pattern.parse().map(Self::Matches);
+        }
+        let value = |text| Value::parse(data_type, text);
+        // The longer operators come first, because `>` is the start of `>=`.
+        for operator in [">=", "<=", "==", ">", "<", "="] {
+            let Some(rest) = text.strip_prefix(operator) else {
+                continue;
+            };
+            let value = value(rest)?;
+            return Ok(match operator {
+                ">=" => Self::AtLeast(value),
+                "<=" => Self::AtMost(value),
+                ">" => Self::GreaterThan(value),
+                "<" => Self::LessThan(value),
+                _ => Self::Exact(value),
+            });
+        }
+        if let Some((low, high)) = text.split_once("..") {
+            return Ok(Self::Between(value(low)?, value(high)?));
+        }
+        value(text).map(Self::Exact)
+    }
+
     /// Whether the condition needs a value from an earlier scan.
     pub fn needs_previous(&self) -> bool {
         matches!(
@@ -49,7 +93,7 @@ impl fmt::Display for Comparison {
             Self::LessThan(value) => write!(f, "< {value}"),
             Self::AtLeast(value) => write!(f, ">= {value}"),
             Self::AtMost(value) => write!(f, "<= {value}"),
-            Self::Between(low, high) => write!(f, "{low} to {high}"),
+            Self::Between(low, high) => write!(f, "{low}..{high}"),
             Self::Unknown => f.write_str("unknown"),
             Self::Increased => f.write_str("increased"),
             Self::Decreased => f.write_str("decreased"),
@@ -342,6 +386,40 @@ mod tests {
         // The two zeros are equal as numbers but differ as bytes.
         assert!(test(Comparison::Exact(Value::F32(0.0)), -0.0, 0.0));
         assert!(test(Comparison::Changed, -0.0, 0.0));
+    }
+
+    #[test]
+    fn conditions_are_parsed_and_printed() {
+        let five = || Value::I32(5);
+        for (text, expected) in [
+            ("5", Comparison::Exact(five())),
+            ("==5", Comparison::Exact(five())),
+            ("> 5", Comparison::GreaterThan(five())),
+            (">=5", Comparison::AtLeast(five())),
+            ("< 5", Comparison::LessThan(five())),
+            ("<= 0x5", Comparison::AtMost(five())),
+            ("-5..5", Comparison::Between(Value::I32(-5), five())),
+            ("Unknown", Comparison::Unknown),
+            ("unchanged", Comparison::Unchanged),
+        ] {
+            let parsed = Comparison::parse(MemoryDataType::I32, text).unwrap();
+            assert_eq!(parsed, expected, "{text}");
+            let printed = parsed.to_string();
+            let again = Comparison::parse(MemoryDataType::I32, &printed).unwrap();
+            assert_eq!(again, expected, "{printed}");
+        }
+        for text in ["", ">", "5..", "=> 5", "1.5", "bigger"] {
+            let parsed = Comparison::parse(MemoryDataType::I32, text);
+            assert!(parsed.is_err(), "{text:?}");
+        }
+        assert_eq!(
+            Comparison::parse(MemoryDataType::F32, "1.5..2.5").unwrap(),
+            Comparison::Between(Value::F32(1.5), Value::F32(2.5))
+        );
+        assert_eq!(
+            Comparison::parse(MemoryDataType::Bytes, "01 ?? 03").unwrap(),
+            Comparison::Matches("01??03".parse().unwrap())
+        );
     }
 
     #[test]
