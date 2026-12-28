@@ -56,6 +56,8 @@ jobs:
           name="memforge-$GITHUB_REF_NAME-$TARGET"
           mkdir dist "$name"
           cp README.md LICENSE CHANGELOG.md "$name"
+          python="$(command -v python3 || command -v python)"
+          "$python" scripts/third-party-licenses.py "$TARGET" > "$name/THIRD-PARTY.txt"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/$TARGET/release/memforge.exe" "$name"
             7z a "dist/$name.zip" "$name"
