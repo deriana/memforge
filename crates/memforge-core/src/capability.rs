@@ -13,15 +13,17 @@ pub enum Capability {
     PermissionInspection,
     MemoryReading,
     MemoryWriting,
+    ProtectionChange,
 }
 
 impl Capability {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ProcessEnumeration,
         Self::RegionInspection,
         Self::PermissionInspection,
         Self::MemoryReading,
         Self::MemoryWriting,
+        Self::ProtectionChange,
     ];
 }
 
@@ -33,6 +35,7 @@ impl fmt::Display for Capability {
             Self::PermissionInspection => "memory permission inspection",
             Self::MemoryReading => "memory reading",
             Self::MemoryWriting => "memory writing",
+            Self::ProtectionChange => "memory protection change",
         })
     }
 }

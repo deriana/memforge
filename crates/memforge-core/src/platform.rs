@@ -5,11 +5,11 @@
 //! `docs/adr/0002-handle-based-backend.md` for why it is not a set of calls
 //! that each take a pid.
 
-use crate::address::MemoryAddress;
+use crate::address::{AddressRange, MemoryAddress};
 use crate::capability::{Capability, PlatformCapabilities};
 use crate::error::{Error, Result};
 use crate::process::{ProcessId, ProcessInfo};
-use crate::region::MemoryRegion;
+use crate::region::{MemoryPermissions, MemoryRegion};
 
 /// An operating system backend.
 pub trait Platform: Send + Sync {
@@ -36,6 +36,16 @@ pub trait Platform: Send + Sync {
     fn attach_writable(&self, _pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
         Err(Error::Unsupported {
             capability: Capability::MemoryWriting,
+            platform: self.capabilities().platform().into(),
+            reason: "not implemented by this backend".into(),
+        })
+    }
+
+    /// Opens a process for reading and for changing the protection of its
+    /// memory. The right to do so is not requested for anything else.
+    fn attach_protectable(&self, _pid: ProcessId) -> Result<Box<dyn ProtectableMemory>> {
+        Err(Error::Unsupported {
+            capability: Capability::ProtectionChange,
             platform: self.capabilities().platform().into(),
             reason: "not implemented by this backend".into(),
         })
@@ -76,4 +86,20 @@ pub trait WritableMemory: ProcessMemory {
     /// result is [`Error::Unwritable`], so a count of zero is only returned for
     /// empty data.
     fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize>;
+}
+
+/// Access to the memory of one process that includes changing its protection.
+///
+/// Use `memforge-protection` instead of calling [`protect`](Self::protect)
+/// directly. It decides what is acceptable and restores changes.
+pub trait ProtectableMemory: ProcessMemory {
+    /// The smallest unit that can be protected, a power of two.
+    fn page_size(&self) -> u64;
+
+    /// Sets the protection of `range`, which must consist of whole pages of one
+    /// region. Attributes that the permissions do not cover, such as
+    /// copy-on-write and caching, are kept.
+    ///
+    /// Fails with [`Error::ProtectionUnchanged`] if the OS refuses.
+    fn protect(&self, range: AddressRange, permissions: MemoryPermissions) -> Result<()>;
 }

@@ -2,8 +2,10 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::str::FromStr;
 
 use crate::address::AddressRange;
+use crate::error::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct MemoryPermissions {
@@ -40,6 +42,37 @@ impl fmt::Display for MemoryPermissions {
         .collect();
         f.pad(&text)
     }
+}
+
+/// Accepts the letters `r`, `w` and `x` with any number of `-`, or `none`.
+impl FromStr for MemoryPermissions {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let mut permissions = Self::NONE;
+        if text == "none" {
+            return Ok(permissions);
+        }
+        for letter in text.chars() {
+            match letter {
+                'r' => permissions.read = true,
+                'w' => permissions.write = true,
+                'x' => permissions.execute = true,
+                '-' => {}
+                _ => return Err(invalid_permissions(text)),
+            }
+        }
+        if text.is_empty() {
+            return Err(invalid_permissions(text));
+        }
+        Ok(permissions)
+    }
+}
+
+fn invalid_permissions(text: &str) -> Error {
+    Error::InvalidInput(format!(
+        "{text:?} is not a protection; write it like r--, rw- or none"
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,6 +123,11 @@ pub struct MemoryRegion {
     pub state: MemoryState,
     pub memory_type: MemoryType,
     pub permissions: MemoryPermissions,
+    /// What the memory was allocated with, if the platform says.
+    pub initial_permissions: Option<MemoryPermissions>,
+    /// Whether the first write to a page gives the process a copy of its own.
+    /// `None` when the platform does not say.
+    pub copy_on_write: Option<bool>,
     /// `None` when the platform does not say.
     pub shared: Option<bool>,
     /// Touching the region raises a fault in the target, as with guard pages
@@ -109,6 +147,8 @@ impl MemoryRegion {
             state: MemoryState::Committed,
             memory_type: MemoryType::Unknown,
             permissions,
+            initial_permissions: None,
+            copy_on_write: None,
             shared: None,
             guarded: false,
             backing: None,
@@ -180,6 +220,8 @@ pub struct RegionFilter {
     pub private: bool,
     /// Only mappings backed by a file or module.
     pub module: bool,
+    /// Only mappings with exactly these permissions.
+    pub permissions: Option<MemoryPermissions>,
     /// Case-insensitive substring of the region's name.
     pub name: Option<String>,
 }
@@ -191,6 +233,9 @@ impl RegionFilter {
             && (!self.executable || region.permissions.execute)
             && (!self.private || region.shared == Some(false))
             && (!self.module || region.backing.is_some())
+            && self
+                .permissions
+                .is_none_or(|permissions| region.permissions == permissions)
             && self.name.as_deref().is_none_or(|needle| {
                 region
                     .name()
@@ -249,6 +294,13 @@ mod tests {
         };
         assert!(executable.matches(&module()));
         assert!(!executable.matches(&heap()));
+
+        let exact = RegionFilter {
+            permissions: Some(MemoryPermissions::READ),
+            ..Default::default()
+        };
+        assert!(exact.matches(&region(0, MemoryPermissions::READ)));
+        assert!(!exact.matches(&heap()));
     }
 
     #[test]
@@ -305,6 +357,20 @@ mod tests {
     fn permissions_format_like_ls() {
         assert_eq!(MemoryPermissions::READ_EXECUTE.to_string(), "r-x");
         assert_eq!(format!("{:>5}", MemoryPermissions::NONE), "  ---");
+        for text in ["---", "r--", "rw-", "r-x", "rwx"] {
+            let parsed: MemoryPermissions = text.parse().unwrap();
+            assert_eq!(parsed.to_string(), text);
+        }
+        assert_eq!(
+            "none".parse::<MemoryPermissions>().unwrap(),
+            MemoryPermissions::NONE
+        );
+        assert_eq!(
+            "rw".parse::<MemoryPermissions>().unwrap(),
+            MemoryPermissions::READ_WRITE
+        );
+        assert!("".parse::<MemoryPermissions>().is_err());
+        assert!("read".parse::<MemoryPermissions>().is_err());
     }
 
     #[test]

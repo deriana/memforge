@@ -4,7 +4,7 @@ use std::env::consts::OS;
 
 use memforge_core::{
     Capability, Error, Platform, PlatformCapabilities, ProcessId, ProcessInfo, ProcessMemory,
-    Result, WritableMemory,
+    ProtectableMemory, Result, WritableMemory,
 };
 
 pub(crate) struct UnsupportedPlatform;
@@ -28,6 +28,10 @@ impl Platform for UnsupportedPlatform {
 
     fn attach_writable(&self, _pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
         Err(unsupported(Capability::MemoryWriting))
+    }
+
+    fn attach_protectable(&self, _pid: ProcessId) -> Result<Box<dyn ProtectableMemory>> {
+        Err(unsupported(Capability::ProtectionChange))
     }
 }
 

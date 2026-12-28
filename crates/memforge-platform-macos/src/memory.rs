@@ -1,4 +1,4 @@
-//! Region listing, memory reads and writes.
+//! Region listing, memory reads, writes and protection.
 
 use std::io;
 
@@ -7,13 +7,13 @@ use mach2::kern_return::{KERN_INVALID_ADDRESS, KERN_SUCCESS, kern_return_t};
 use mach2::mach_port::mach_port_deallocate;
 use mach2::port::{MACH_PORT_NULL, mach_port_t};
 use mach2::traps::{mach_task_self, task_for_pid};
-use mach2::vm::{mach_vm_read_overwrite, mach_vm_region, mach_vm_write};
-use mach2::vm_prot::{VM_PROT_EXECUTE, VM_PROT_READ, VM_PROT_WRITE};
+use mach2::vm::{mach_vm_protect, mach_vm_read_overwrite, mach_vm_region, mach_vm_write};
+use mach2::vm_prot::{VM_PROT_EXECUTE, VM_PROT_NONE, VM_PROT_READ, VM_PROT_WRITE};
 use mach2::vm_region::{VM_REGION_BASIC_INFO_64, vm_region_basic_info_64};
 use memforge_core::backend::{mark_images, read_by_page};
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryType, ProcessId,
-    ProcessInfo, ProcessMemory, Result, WritableMemory,
+    ProcessInfo, ProcessMemory, ProtectableMemory, Result, WritableMemory,
 };
 
 use crate::process;
@@ -216,6 +216,41 @@ impl WritableMemory for MacProcess {
                     "it is not mapped, or its protection does not allow writing \
                      (Mach error {status:#x})"
                 ),
+            })
+        }
+    }
+}
+
+impl ProtectableMemory for MacProcess {
+    fn page_size(&self) -> u64 {
+        self.page_size as u64
+    }
+
+    fn protect(&self, range: AddressRange, permissions: MemoryPermissions) -> Result<()> {
+        let flag = |set, flag| if set { flag } else { VM_PROT_NONE };
+        let protection = flag(permissions.read, VM_PROT_READ)
+            | flag(permissions.write, VM_PROT_WRITE)
+            | flag(permissions.execute, VM_PROT_EXECUTE);
+        // SAFETY: the call takes no pointers. The address is only used in the
+        // target, where the kernel validates it. The highest protection that
+        // the memory may ever get stays as it is.
+        let status = unsafe {
+            mach_vm_protect(
+                self.task.0,
+                range.start().get(),
+                range.size(),
+                0,
+                protection,
+            )
+        };
+        if status == KERN_SUCCESS {
+            Ok(())
+        } else if self.has_exited() {
+            Err(Error::ProcessExited(self.info.pid))
+        } else {
+            Err(Error::ProtectionUnchanged {
+                range,
+                reason: format!("macOS does not allow it (Mach error {status:#x})"),
             })
         }
     }

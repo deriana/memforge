@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use memforge_core::{
     Capability, Error, Platform, PlatformCapabilities, ProcessArchitecture, ProcessId, ProcessInfo,
-    ProcessMemory, Result, Support, WritableMemory,
+    ProcessMemory, ProtectableMemory, Result, Support, WritableMemory,
 };
 
 use crate::memory::LinuxProcess;
@@ -24,7 +24,12 @@ pub struct LinuxPlatform;
 
 impl Platform for LinuxPlatform {
     fn capabilities(&self) -> PlatformCapabilities {
-        let capabilities = PlatformCapabilities::new(PLATFORM);
+        let capabilities = PlatformCapabilities::new(PLATFORM).with(
+            Capability::ProtectionChange,
+            Support::Unsupported {
+                reason: NO_REMOTE_MPROTECT.into(),
+            },
+        );
         if !proc_is_mounted() {
             let missing = || Support::Unsupported {
                 reason: NO_PROC.into(),
@@ -102,7 +107,18 @@ impl Platform for LinuxPlatform {
         let info = self.process(pid)?;
         Ok(Box::new(LinuxProcess::open(info)?))
     }
+
+    fn attach_protectable(&self, _pid: ProcessId) -> Result<Box<dyn ProtectableMemory>> {
+        Err(Error::Unsupported {
+            capability: Capability::ProtectionChange,
+            platform: PLATFORM.into(),
+            reason: NO_REMOTE_MPROTECT.into(),
+        })
+    }
 }
+
+const NO_REMOTE_MPROTECT: &str = "mprotect only works on the calling process, and the kernel \
+                                  has no call to change another one";
 
 const NO_PROC: &str = "/proc is not mounted";
 

@@ -1,7 +1,8 @@
 //! Windows backend.
 //!
 //! Processes come from the Tool Help API, regions from `VirtualQueryEx` and
-//! memory from `ReadProcessMemory` and `WriteProcessMemory`. The crate is empty on other systems.
+//! memory from `ReadProcessMemory` and `WriteProcessMemory`. `VirtualProtectEx`
+//! changes protections. The crate is empty on other systems.
 
 #![cfg(windows)]
 
@@ -10,10 +11,10 @@ mod process;
 
 use memforge_core::{
     Capability, Error, Platform, PlatformCapabilities, ProcessId, ProcessInfo, ProcessMemory,
-    Result, Support, WritableMemory,
+    ProtectableMemory, Result, Support, WritableMemory,
 };
 
-use crate::memory::WindowsProcess;
+use crate::memory::{Access, WindowsProcess};
 use crate::process::Details;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -41,6 +42,7 @@ impl Platform for WindowsPlatform {
             )
             .with(Capability::MemoryReading, restricted("ReadProcessMemory"))
             .with(Capability::MemoryWriting, restricted("WriteProcessMemory"))
+            .with(Capability::ProtectionChange, restricted("VirtualProtectEx"))
     }
 
     fn processes(&self) -> Result<Vec<ProcessInfo>> {
@@ -58,10 +60,14 @@ impl Platform for WindowsPlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
-        Ok(Box::new(WindowsProcess::open(pid, false)?))
+        Ok(Box::new(WindowsProcess::open(pid, Access::Read)?))
     }
 
     fn attach_writable(&self, pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
-        Ok(Box::new(WindowsProcess::open(pid, true)?))
+        Ok(Box::new(WindowsProcess::open(pid, Access::Write)?))
+    }
+
+    fn attach_protectable(&self, pid: ProcessId) -> Result<Box<dyn ProtectableMemory>> {
+        Ok(Box::new(WindowsProcess::open(pid, Access::Protect)?))
     }
 }

@@ -180,6 +180,9 @@ fn decode_region(fields: &mut Fields) -> Result<MemoryRegion> {
         state,
         memory_type,
         permissions: MemoryPermissions::new(set(0), set(1), set(2)),
+        // The format does not hold these two.
+        initial_permissions: None,
+        copy_on_write: None,
         guarded: set(3),
         shared: set(4).then_some(set(5)),
         backing: fields.optional(Fields::string)?,

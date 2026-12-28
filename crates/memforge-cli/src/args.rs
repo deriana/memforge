@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 use memforge_app::{parse_range, parse_size};
-use memforge_core::{AddressRange, Error, MemoryAddress, ProcessId, RegionFilter};
+use memforge_core::{
+    AddressRange, Error, MemoryAddress, MemoryPermissions, ProcessId, RegionFilter,
+};
 use memforge_scanner::{MemoryDataType, Pattern};
 
 /// Process memory scanner, inspector and editor.
@@ -282,6 +284,9 @@ pub struct RegionArguments {
     /// Only regions of a file or module
     #[arg(long)]
     module: bool,
+    /// Only regions with exactly this protection, such as r-- or rw-
+    #[arg(long, value_name = "RWX", value_parser = parse_permissions)]
+    protection: Option<MemoryPermissions>,
     /// Only regions whose name contains TEXT
     #[arg(long, value_name = "TEXT")]
     region: Option<String>,
@@ -295,6 +300,7 @@ impl From<RegionArguments> for RegionFilter {
             executable: arguments.executable,
             private: arguments.private,
             module: arguments.module,
+            permissions: arguments.protection,
             name: arguments.region,
         }
     }
@@ -311,6 +317,10 @@ fn parse_address(text: &str) -> Result<MemoryAddress, Error> {
 }
 
 fn parse_type(text: &str) -> Result<MemoryDataType, Error> {
+    text.parse()
+}
+
+fn parse_permissions(text: &str) -> Result<MemoryPermissions, Error> {
     text.parse()
 }
 

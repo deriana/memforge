@@ -39,6 +39,9 @@ pub enum Error {
     #[error("only the first {written} bytes at {range} were changed")]
     PartialWrite { range: AddressRange, written: usize },
 
+    #[error("the protection of memory at {range} was not changed: {reason}")]
+    ProtectionUnchanged { range: AddressRange, reason: String },
+
     #[error("invalid input: {0}")]
     InvalidInput(String),
 

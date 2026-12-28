@@ -1,4 +1,4 @@
-//! Region listing, memory reads and writes.
+//! Region listing, memory reads, writes and protection.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
@@ -6,7 +6,7 @@ use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use memforge_core::backend::read_by_page;
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryState, MemoryType,
-    ProcessId, ProcessInfo, ProcessMemory, Result, WritableMemory,
+    ProcessId, ProcessInfo, ProcessMemory, ProtectableMemory, Result, WritableMemory,
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW};
@@ -14,7 +14,8 @@ use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WritePro
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_FREE, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION,
     PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD,
-    PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, VirtualQueryEx,
+    PAGE_NOACCESS, PAGE_NOCACHE, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOMBINE, PAGE_WRITECOPY,
+    VirtualProtectEx, VirtualQueryEx,
 };
 use windows_sys::Win32::System::ProcessStatus::K32GetMappedFileNameW;
 use windows_sys::Win32::System::Threading::{
@@ -27,6 +28,14 @@ use crate::process::{self, Details, from_wide};
 /// Page size of every architecture Windows 10 and 11 run on.
 const PAGE_SIZE: usize = 4096;
 
+/// What a process is opened for, apart from looking at it.
+#[derive(Clone, Copy)]
+pub(crate) enum Access {
+    Read,
+    Write,
+    Protect,
+}
+
 pub(crate) struct WindowsProcess {
     /// Keeps the pid from being reused, so it always means this process.
     handle: OwnedHandle,
@@ -34,12 +43,14 @@ pub(crate) struct WindowsProcess {
 }
 
 impl WindowsProcess {
-    pub fn open(pid: ProcessId, writable: bool) -> Result<Self> {
+    pub fn open(pid: ProcessId, purpose: Access) -> Result<Self> {
         // Exactly what listing regions, reading and noticing an exit require.
-        let mut access = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_SYNCHRONIZE;
-        if writable {
-            access |= PROCESS_VM_WRITE | PROCESS_VM_OPERATION;
-        }
+        let access = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_SYNCHRONIZE;
+        let access = match purpose {
+            Access::Read => access,
+            Access::Write => access | PROCESS_VM_WRITE | PROCESS_VM_OPERATION,
+            Access::Protect => access | PROCESS_VM_OPERATION,
+        };
         let handle = process::open(pid, access).map_err(|error| match os_code(&error) {
             Some(ERROR_ACCESS_DENIED) => denied(pid),
             // The idle process is listed but can never be opened.
@@ -182,6 +193,10 @@ impl ProcessMemory for WindowsProcess {
                         MEM_IMAGE => MemoryType::Image,
                         _ => MemoryType::Unknown,
                     },
+                    // Reserved memory has no protection yet.
+                    initial_permissions: (info.State == MEM_COMMIT)
+                        .then(|| permissions(info.AllocationProtect)),
+                    copy_on_write: Some(is_copy_on_write(info.Protect)),
                     shared: sharing(info.Type, info.AllocationProtect),
                     guarded: info.Protect & PAGE_GUARD != 0,
                     backing,
@@ -256,6 +271,50 @@ impl WritableMemory for WindowsProcess {
     }
 }
 
+impl ProtectableMemory for WindowsProcess {
+    fn page_size(&self) -> u64 {
+        PAGE_SIZE as u64
+    }
+
+    fn protect(&self, range: AddressRange, permissions: MemoryPermissions) -> Result<()> {
+        let refused = |reason: String| Error::ProtectionUnchanged { range, reason };
+        let (Ok(start), Ok(size)) = (
+            usize::try_from(range.start().get()),
+            usize::try_from(range.size()),
+        ) else {
+            return Err(refused("it is not mapped".into()));
+        };
+        let failed = |error: &io::Error| {
+            if self.has_exited() {
+                Error::ProcessExited(self.info.pid)
+            } else {
+                refused(format!("Windows does not allow it: {error}"))
+            }
+        };
+        let info = self.query(start).map_err(|error| failed(&error))?;
+        if info.Protect & PAGE_GUARD != 0 {
+            return Err(refused("it is a guard page".into()));
+        }
+        let protect = protection(permissions, info.Protect, info.AllocationProtect);
+        let mut previous = 0;
+        // SAFETY: the handle is open and `previous` is writable. The address is
+        // only used in the target, where the OS validates it.
+        let succeeded = unsafe {
+            VirtualProtectEx(
+                self.handle.as_raw_handle(),
+                start as *const _,
+                size,
+                protect,
+                &mut previous,
+            )
+        };
+        if succeeded == 0 {
+            return Err(failed(&io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+}
+
 fn denied(pid: ProcessId) -> Error {
     Error::PermissionDenied {
         operation: format!("open process {pid}"),
@@ -281,15 +340,39 @@ fn permissions(protect: u32) -> MemoryPermissions {
     }
 }
 
+fn is_copy_on_write(protect: u32) -> bool {
+    matches!(protect & 0xff, PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY)
+}
+
+/// The flags for `permissions` in a region with these current and initial ones.
+fn protection(permissions: MemoryPermissions, current: u32, initial: u32) -> u32 {
+    let MemoryPermissions {
+        read,
+        write,
+        execute,
+    } = permissions;
+    // Plain write access to a private view of a file would be refused.
+    let copy = is_copy_on_write(initial);
+    let flags = match (read, write, execute) {
+        (_, true, true) if copy => PAGE_EXECUTE_WRITECOPY,
+        (_, true, true) => PAGE_EXECUTE_READWRITE,
+        (_, true, false) if copy => PAGE_WRITECOPY,
+        (_, true, false) => PAGE_READWRITE,
+        (true, false, true) => PAGE_EXECUTE_READ,
+        (false, false, true) => PAGE_EXECUTE,
+        (true, false, false) => PAGE_READONLY,
+        // Cannot be combined with other flags.
+        (false, false, false) => return PAGE_NOACCESS,
+    };
+    flags | current & (PAGE_NOCACHE | PAGE_WRITECOMBINE)
+}
+
 /// `allocation_protect` still shows a copy-on-write view after a page was
 /// written and its current protection became plain read-write.
 fn sharing(memory_type: u32, allocation_protect: u32) -> Option<bool> {
     match memory_type {
         MEM_PRIVATE => Some(false),
-        MEM_MAPPED => Some(!matches!(
-            allocation_protect & 0xff,
-            PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY
-        )),
+        MEM_MAPPED => Some(!is_copy_on_write(allocation_protect)),
         // Images can mix copy-on-write and shared sections.
         _ => None,
     }
@@ -335,6 +418,25 @@ mod tests {
         assert_eq!(permissions(PAGE_EXECUTE).to_string(), "--x");
         assert_eq!(permissions(PAGE_EXECUTE_WRITECOPY).to_string(), "rwx");
         assert_eq!(permissions(0), MemoryPermissions::NONE);
+    }
+
+    #[test]
+    fn permissions_become_protection_flags() {
+        for text in ["---", "r--", "rw-", "r-x", "rwx", "--x"] {
+            let wanted: MemoryPermissions = text.parse().unwrap();
+            for initial in [PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY] {
+                let flags = protection(wanted, PAGE_READONLY, initial);
+                assert_eq!(permissions(flags), wanted);
+                let copies = wanted.write && initial != PAGE_READWRITE;
+                assert_eq!(is_copy_on_write(flags), copies);
+            }
+        }
+        let flags = protection(
+            MemoryPermissions::READ,
+            PAGE_READWRITE | PAGE_NOCACHE,
+            PAGE_READWRITE,
+        );
+        assert_eq!(flags, PAGE_READONLY | PAGE_NOCACHE);
     }
 
     #[test]

@@ -172,6 +172,12 @@ fn an_unknown_pid_is_not_found() {
 fn reported_capabilities_match_what_the_tests_use() {
     let capabilities = native().capabilities();
     for capability in Capability::ALL {
-        assert!(capabilities.get(capability).is_usable(), "{capability}");
+        // Linux has no way to protect the memory of another process.
+        let expected = capability != Capability::ProtectionChange || !cfg!(target_os = "linux");
+        assert_eq!(
+            capabilities.get(capability).is_usable(),
+            expected,
+            "{capability}"
+        );
     }
 }

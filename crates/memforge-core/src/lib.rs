@@ -20,7 +20,7 @@ pub use address::{AddressRange, MemoryAddress, PointerWidth};
 pub use capability::{Capability, PlatformCapabilities, Support};
 pub use control::{CancellationToken, Control, Progress};
 pub use error::{Error, Result};
-pub use platform::{Platform, ProcessMemory, WritableMemory};
+pub use platform::{Platform, ProcessMemory, ProtectableMemory, WritableMemory};
 pub use process::{
     IdentityMatch, ProcessArchitecture, ProcessFilter, ProcessId, ProcessIdentity, ProcessInfo,
 };

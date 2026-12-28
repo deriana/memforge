@@ -21,6 +21,7 @@ pub fn error_kind(error: &Error) -> &'static str {
         Error::Unreadable(_) => "unreadable",
         Error::Unwritable { .. } => "unwritable",
         Error::PartialWrite { .. } => "partial_write",
+        Error::ProtectionUnchanged { .. } => "protection_unchanged",
         Error::InvalidInput(_) => "invalid_input",
         Error::InvalidFile(_) => "invalid_file",
         Error::LimitExceeded(_) => "limit_exceeded",
@@ -55,7 +56,7 @@ pub fn support(support: &Support) -> Value {
     }
 }
 
-fn range(range: AddressRange) -> Value {
+pub fn range(range: AddressRange) -> Value {
     json!({
         "start": range.start().to_string(),
         "end": range.end().to_string(),
@@ -69,6 +70,8 @@ pub fn region(region: &MemoryRegion) -> Value {
         "state": region.state.to_string(),
         "type": region.memory_type.to_string(),
         "permissions": region.permissions.to_string(),
+        "initial_permissions": region.initial_permissions.map(|initial| initial.to_string()),
+        "copy_on_write": region.copy_on_write,
         "guarded": region.guarded,
         "shared": region.shared,
         "backing": region.backing,
