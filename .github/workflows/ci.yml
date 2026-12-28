@@ -24,9 +24,27 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  # These targets are only compiled. That does not make them supported.
+  check:
+    name: Check (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux-android, x86_64-unknown-freebsd]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo check --workspace --all-targets --locked --target ${{ matrix.target }}
+
   test:
     name: Test (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
+    env:
+      # macOS only lets root read other processes. This runs the test programs,
+      # but not cargo itself, with sudo.
+      CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER: sudo
+      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: sudo
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +58,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --workspace --locked
+      - name: Test against a 32-bit process
+        if: matrix.runner == 'windows-latest'
+        shell: bash
+        run: |
+          rustup target add i686-pc-windows-msvc
+          cargo build -p memforge-integration-tests --locked --target i686-pc-windows-msvc
+          MEMFORGE_FIXTURE="$PWD/target/i686-pc-windows-msvc/debug/memforge-fixture.exe" \
+            cargo test -p memforge-integration-tests --locked
 
   msrv:
     name: Minimum supported Rust version
