@@ -8,7 +8,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-CI runs the same checks.
+CI runs the same checks. The integration tests start a fixture process and
+attach only to that. On macOS they need root:
+
+```sh
+CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER=sudo cargo test --workspace
+```
 
 ## Commits
 

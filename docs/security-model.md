@@ -24,6 +24,7 @@ its paths and the layout of its memory. It may be hostile. For that reason:
 - A read never returns more than the caller's buffer holds.
 - `memforge-core` forbids `unsafe`. In the backends, each `unsafe` block has to
   state why it is sound.
+- The backends ask the OS only for the access that reading requires.
 
 Two rules apply to code that is still to be written:
 

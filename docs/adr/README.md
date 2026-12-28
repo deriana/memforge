@@ -9,5 +9,6 @@ the old one is marked as superseded.
 | [0001: Grow the workspace by need](0001-grow-the-workspace-by-need.md) | Accepted |
 | [0002: Handle-based backend contract](0002-handle-based-backend.md) | Accepted |
 | [0003: Addresses as checked integers](0003-addresses-as-checked-integers.md) | Accepted |
+| [0004: No BSD backend yet](0004-no-bsd-backend-yet.md) | Accepted |
 
 Still to be decided: the snapshot file format, in phase 5.

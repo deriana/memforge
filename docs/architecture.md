@@ -2,14 +2,14 @@
 
 ## Crates
 
-Only `memforge-core` exists today. The others are created in the phase that
-first needs them, as decided in [ADR 0001](adr/0001-grow-the-workspace-by-need.md).
+A crate is created in the phase that first needs it, as decided in
+[ADR 0001](adr/0001-grow-the-workspace-by-need.md).
 
 | Crate | Responsibility | Phase |
 |---|---|---|
 | `memforge-core` | Domain model and backend contract | 2, done |
-| `memforge-platform` | Selects the backend for the current OS | 3 |
-| `memforge-platform-*` | One backend per OS; the only place for FFI | 3 |
+| `memforge-platform` | Selects the backend for the current OS | 3, done |
+| `memforge-platform-*` | One backend per OS; the only place for FFI | 3, macOS untested |
 | `memforge-scanner` | Typed and pattern scans | 4 |
 | `memforge-snapshot` | Snapshot format and comparison | 5 |
 | `memforge-cli` | Command-line interface | 6 |
@@ -48,6 +48,14 @@ A backend implements two traits from core:
 
 [ADR 0002](adr/0002-handle-based-backend.md) explains the split.
 
+Each backend makes sure that it keeps talking to the same process, even if the
+pid is reused. Windows holds a process handle and macOS a task port. Linux keeps
+the `stat` file of the process open, which stops working when the process exits,
+and checks it after every read.
+
+Code that several backends need, such as reading page by page, is in
+`memforge_core::backend`. It contains no OS calls.
+
 ## Errors
 
 Backends translate OS errors into `memforge_core::Error`. Cases a user can act
@@ -57,6 +65,12 @@ original error.
 
 ## Logging
 
-Libraries will emit events through `tracing`, and only the binaries will
-install a subscriber. Memory contents are never logged. The dependency is added
-with the first code that has something to log, in phase 3.
+Libraries emit events through `tracing`. Only the binaries will install a
+subscriber, so nothing is shown until phase 6. Memory contents are never logged.
+
+## Tests
+
+- Unit tests sit next to the code. The parsers for `/proc` are plain functions
+  and are tested on every OS.
+- `tests/integration` starts a fixture process with known memory contents and
+  runs the native backend against it. No other process is attached to.

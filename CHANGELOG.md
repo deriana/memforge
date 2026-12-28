@@ -10,3 +10,6 @@ the project uses [Semantic Versioning](https://semver.org).
 - `memforge-core` with the domain model: checked addresses and ranges, process
   identity that survives pid reuse, memory regions and filters, platform
   capabilities, shared errors and the backend contract.
+- Backends for Windows and Linux: process listing, memory regions and reading.
+- A backend for macOS, which has not been tested yet.
+- Explicit errors on systems without a backend.

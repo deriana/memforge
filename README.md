@@ -3,10 +3,10 @@
 A cross-platform, read-only process memory scanner and inspector written in
 Rust, for debugging and for learning how operating systems manage memory.
 
-> **Status: early development.** Only the platform-independent domain model
-> exists. MemForge cannot inspect a process yet, and there is no command-line
-> program to run. See the [roadmap](docs/roadmap.md) for what is done and what
-> comes next.
+> **Status: early development.** MemForge can list processes, list their memory
+> regions and read memory on Windows and Linux. The macOS backend is written but
+> untested. There is no scanner and no command-line program yet. See the
+> [roadmap](docs/roadmap.md) for what is done and what comes next.
 
 ## Goals
 
@@ -28,11 +28,21 @@ cargo build
 cargo test
 ```
 
+A small example shows what the backend sees on your system:
+
+```sh
+cargo run -p memforge-platform --example inspect           # processes
+cargo run -p memforge-platform --example inspect -- <PID>  # memory regions
+```
+
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `crates/memforge-core` | Processes, addresses, regions, capabilities and the backend contract. No OS code and no `unsafe`. |
+| `crates/memforge-platform` | Selects the backend for the current OS |
+| `crates/memforge-platform-windows`, `-linux`, `-macos` | The backends |
+| `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 
 More crates are added when there is code to put in them. The planned structure

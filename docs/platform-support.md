@@ -1,66 +1,86 @@
 # Platform support
 
-## Status
+A platform counts as supported only after its backend has passed the
+integration tests there. Compiling is not enough.
 
-No backend is implemented yet, so **no platform is supported**. A platform is
-listed as supported only after its backend has passed its tests there.
+## Status
 
 | Platform | Backend | Tested |
 |---|---|---|
-| Windows 10 and 11 | planned, phase 3 | no |
-| Linux | planned, phase 3 | no |
-| macOS | planned, phase 3 | no |
-| FreeBSD, OpenBSD, NetBSD | to be researched, phase 3 | no |
-| Android | to be researched, phase 3 | no |
+| Windows 11 x86_64 | yes | **yes**, with a 64-bit and a 32-bit target |
+| Linux x86_64 | yes | **yes**, on Arch Linux under WSL 2 |
+| Windows 10 | same as Windows 11 | no |
+| Windows ARM64 | same as x86_64 | no, only compiled |
+| Linux ARM64 | same as x86_64 | no |
+| macOS, Intel and Apple Silicon | yes | **no, only compiled** |
+| Android ARM64 | the Linux backend | no, only compiled |
+| FreeBSD, OpenBSD, NetBSD | none | reports every operation as unsupported |
 
-## Feasibility
+CI is set up to test Windows, Linux and macOS on x86_64 and ARM64, but it has
+not run yet.
 
-These are research notes to plan the backends. They have not been confirmed by
-running code, and each one has to be checked against the OS documentation when
-its backend is written.
+## What each backend uses
 
 | | Processes | Regions | Reading |
 |---|---|---|---|
 | Windows | Tool Help snapshot | `VirtualQueryEx` | `ReadProcessMemory` |
-| Linux | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` |
+| Linux, Android | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` |
 | macOS | `libproc` | `mach_vm_region` | `mach_vm_read_overwrite` |
-| FreeBSD | `sysctl` | `sysctl` (`KERN_PROC_VMMAP`) | `ptrace` (`PT_IO`) |
-| OpenBSD | `sysctl` | `sysctl`, heavily restricted | `ptrace` (`PT_IO`), restricted |
-| NetBSD | `sysctl` | `sysctl` | `ptrace` (`PT_IO`) |
-| Android | `/proc`, mostly own processes | `/proc/<pid>/maps` | `process_vm_readv` |
 
-### Windows
+To see what the backend reports on your machine:
 
-- Listing regions needs `PROCESS_QUERY_INFORMATION`, reading needs
-  `PROCESS_VM_READ`. Processes of other users usually require an elevated
-  MemForge, and protected processes refuse access even then.
-- A range is only read if all of it is accessible, so a failed read has to be
-  retried in smaller pieces.
-- 32-bit processes run under WOW64 and have to be reported as such.
+```sh
+cargo run -p memforge-platform --example inspect           # capabilities and processes
+cargo run -p memforge-platform --example inspect -- <PID>  # regions of one process
+```
 
-### Linux
+## Windows
 
-- Reading is subject to the kernel's ptrace access check. With Yama's
-  `ptrace_scope` set to 1, the default on several distributions, a process may
-  only read its descendants unless it has `CAP_SYS_PTRACE`.
-- `/proc` may be missing or mounted with `hidepid`, which hides the processes
-  of other users.
-- Containers may filter `process_vm_readv` with seccomp.
+- Attaching asks for the right to query, read and wait for the process, and
+  nothing else. Processes of other users usually require an elevated MemForge,
+  and protected processes refuse access even then.
+- `ReadProcessMemory` fails for a whole range if one page is inaccessible. The
+  backend then reads page by page up to that point.
+- A 32-bit process also contains 64-bit system code above 4 GiB. Those regions
+  are listed, although the program's own pointers cannot reach them.
+- Whether an image region is shared is reported as unknown, because one image
+  can mix shared and copy-on-write sections.
+- On Windows 10 for ARM64 the architecture of an emulated x86_64 process cannot
+  be told apart from a native one and is reported as unknown.
 
-### macOS
+## Linux
 
-- Both regions and reading need the target's task port from `task_for_pid`.
-  That requires root or a debugger entitlement, and System Integrity Protection
-  and the hardened runtime block many targets regardless.
-- Memory pages are 16 KiB on Apple Silicon.
+- Listing regions and reading memory go through the kernel's ptrace check, and
+  reading is stricter. Attaching tests both, so a refusal shows up at once.
+- With Yama's `ptrace_scope` set to 1, a process may only read its descendants
+  unless it is root or has `CAP_SYS_PTRACE`. The error message and the
+  capability report name the setting that is in effect.
+- `/proc` may be missing, which is reported as an unsupported capability. With
+  `hidepid`, processes of other users are absent from the list.
+- Kernel threads have no memory of their own and cannot be attached to.
+- User names come from `/etc/passwd`. Accounts from a directory service appear
+  as a number.
+- x32 programs are reported with an unknown architecture.
 
-### BSD
+## macOS
 
-- The three systems differ and are evaluated one by one.
-- `PT_IO` needs the target to be attached and stopped. That conflicts with
-  observing a running process, so it needs a decision before it is used.
+This section describes the intended behaviour. None of it has been confirmed on
+a Mac.
 
-### Android
+- Regions and reading need the target's task port. macOS gives it to root and to
+  programs with a debugger entitlement. System Integrity Protection and the
+  hardened runtime block many targets regardless.
+- The owner and start time of other users' processes are only visible to root.
+- The architecture is read from the program file. For a universal binary it is
+  unknown which part is running, so it is reported as unknown.
 
-- App sandboxing and SELinux limit an ordinary app to its own processes. The
-  first goal is process metadata, not reading other apps.
+## Android
+
+The Linux backend compiles for Android. App sandboxing and SELinux limit an
+ordinary app to its own processes, so little more than process metadata is to be
+expected. It needs a device or an emulator to be tested.
+
+## BSD
+
+There is no backend yet. [ADR 0004](adr/0004-no-bsd-backend-yet.md) explains why
+and what would change that.
