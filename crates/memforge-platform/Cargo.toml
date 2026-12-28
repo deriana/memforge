@@ -1,0 +1,22 @@
+[package]
+name = "memforge-platform"
+description = "Selects the MemForge backend for the current operating system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memforge-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+memforge-platform-windows.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+memforge-platform-linux.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+memforge-platform-macos.workspace = true
+
+[lints]
+workspace = true

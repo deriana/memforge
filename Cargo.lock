@@ -22,6 +22,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "memforge-platform"
+version = "0.1.0"
+dependencies = [
+ "memforge-core",
+ "memforge-platform-linux",
+ "memforge-platform-macos",
+ "memforge-platform-windows",
+]
+
+[[package]]
 name = "memforge-platform-linux"
 version = "0.1.0"
 dependencies = [

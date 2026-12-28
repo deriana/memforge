@@ -10,6 +10,7 @@ license = "MIT"
 
 [workspace.dependencies]
 memforge-core = { path = "crates/memforge-core" }
+memforge-platform = { path = "crates/memforge-platform" }
 memforge-platform-linux = { path = "crates/memforge-platform-linux" }
 memforge-platform-macos = { path = "crates/memforge-platform-macos" }
 memforge-platform-windows = { path = "crates/memforge-platform-windows" }
