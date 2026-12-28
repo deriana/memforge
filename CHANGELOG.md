@@ -5,6 +5,8 @@ the project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Planned as version 0.1.0.
+
 ### Added
 
 - `memforge-core` with the domain model: checked addresses and ranges, process

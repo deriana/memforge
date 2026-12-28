@@ -25,18 +25,16 @@ its paths and the layout of its memory. It may be hostile. For that reason:
 - `memforge-core` forbids `unsafe`. In the backends, each `unsafe` block has to
   state why it is sound.
 - The backends ask the OS only for the access that reading requires.
-
 - A length from a snapshot file is checked before it is used for an allocation,
   and compressed data can only expand to a fixed size.
-
 - Control characters and marks that reverse the reading direction are replaced
   in all text for the terminal, so that a process cannot send escape sequences
   through its name. JSON output escapes control characters.
 
 ## Snapshots
 
-Snapshots contain raw process memory, which can include passwords, keys and personal data. Whoever can read the file can
-read those secrets.
+Snapshots contain raw process memory, which can include passwords, keys and
+personal data. Whoever can read the file can read those secrets.
 
 - The user chooses which regions are captured, up to a limit of 1 GiB unless it
   is raised, and has to confirm the size. A script does so with `--yes`.

@@ -65,8 +65,8 @@ what your system requires.
 | `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 
-More crates are added when there is code to put in them. The planned structure
-is described in the [architecture document](docs/architecture.md).
+The [architecture document](docs/architecture.md) describes how they depend on
+each other.
 
 ## Documentation
 
@@ -78,6 +78,7 @@ is described in the [architecture document](docs/architecture.md).
 - [Memory model](docs/memory-model.md)
 - [Snapshot format](docs/snapshot-format.md)
 - [Security model](docs/security-model.md)
+- [Performance](docs/performance.md)
 - [Roadmap and status](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md)
 
