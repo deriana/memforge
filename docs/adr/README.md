@@ -18,5 +18,6 @@ the old one is marked as superseded.
 | [0010: One thread freezes all values](0010-freeze-scheduler.md) | Accepted |
 | [0011: Protection changes are planned, limited and temporary](0011-changing-protection.md) | Accepted |
 | [0012: Pointer paths are searched backwards with a sorted index](0012-pointer-search.md) | Accepted |
+| [0013: Scan results are saved as text for one run of a process](0013-saved-scan-results.md) | Accepted |
 
 Records 0001 to 0008 refer to [version 1 of the PRD](../PRD-v1.md).

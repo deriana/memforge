@@ -56,16 +56,32 @@ If the value is not known, start without a condition. Conditions are:
 | Condition | Meaning |
 |---|---|
 | `100`, `= 100` | Equal. Floating-point numbers are compared exactly |
+| `100 +- 0.5` | At most 0.5 away from 100 |
 | `> 5`, `>= 5`, `< 5`, `<= 5` | Greater or less |
 | `1..10` | Between, both ends included |
 | `unknown` | Everything, only for the first scan |
 | `increased`, `decreased`, `changed`, `unchanged` | Compared with the scan before |
+| `increased by 5`, `decreased by 5 +- 0.5` | The same, by a known amount |
 
 Byte arrays (`--type bytes`) and `--pattern` take hexadecimal digits, with `?`
 for unknown ones: `48 8B ?? 0?`.
 
 Conditions with `>` or `<` need quotes, because the shell would otherwise treat
-them as redirections.
+them as redirections. So do those with spaces.
+
+The type `ptr` is an unsigned integer as large as a pointer of the process, which
+is `u32` or `u64`. All commands with a type accept it.
+
+`--output` saves the results at the end, and `--load` goes on with them:
+
+```sh
+memforge scan 1234 --type f32 "100 +- 0.5" --writable -o health.results.txt
+memforge scan 1234 --load health.results.txt "decreased by 5" -o health.results.txt --force
+memforge scan 1234 --load health.results.txt      # only shows them
+```
+
+This works as long as the process is running, and with up to 10 million results.
+The type, the regions and the alignment are those of the first scan.
 
 ## Changing a value
 
@@ -210,7 +226,7 @@ With `--json`, every result is one document on a line of its own:
 | 2 | Wrong arguments or input, or a limit was exceeded |
 | 3 | Permission denied |
 | 4 | The process does not exist, has exited or is a different one |
-| 5 | A snapshot or a list of paths is damaged or unknown |
+| 5 | A snapshot, a list of paths or saved results are damaged or unknown |
 | 6 | Not supported on this system |
 | 130 | Cancelled |
 

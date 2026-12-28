@@ -50,7 +50,9 @@ place.
 `Enter` starts the scan. Every further scan narrows the results down until `n`
 begins a new one. The first 1000 results are listed, but all of them are kept.
 If a scan fails or is cancelled, the results of the one before remain. `w`
-changes the value of the selected result, after you have confirmed it. `f`
+changes the value of the selected result, after you have confirmed it. `S` saves
+the results in the folder for snapshots, under the name of the program, and `l`
+loads them, as long as the program has not been started again. `f`
 freezes it, which means that MemForge writes the value again whenever the
 process changes it. `m` adds it to the monitor. `p` looks for pointer paths to it.
 
@@ -71,7 +73,7 @@ the command line has more of them.
 changed and when. Below the list are the latest changes of the selected value,
 up to 100 of which are remembered, and when it was last read. `a` adds an address
 or a pointer path, with a type such as `0x7ff61a2b3c40 f32` or else the one of the
-scanner. `n` gives
+scanner. `ptr` stands for an integer as large as a pointer. `n` gives
 the value a name, `g` puts it in a group, `i` changes the interval in milliseconds
 and `d` removes it. Detaching removes all of them. The times are in UTC.
 
@@ -82,6 +84,7 @@ snapshots, press `b` on the older one and `d` on the newer one.
 **Capabilities.** What MemForge can do on this system.
 
 **Settings.** `Space` and the arrows change them. They last until MemForge is closed. By default only writable
-memory is scanned, because values that change are stored there. A change of the
+memory is scanned, because values that change are stored there. Programs with much
+memory can need a higher number of pointers for finding paths. A change of the
 watch setting applies the next time you attach. Colors can also be turned off
 with the environment variable `NO_COLOR`; nothing is shown by color alone.

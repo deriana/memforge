@@ -12,5 +12,6 @@ Relevant reports include memory unsafety, malformed input from an inspected
 process that crashes or misleads MemForge, and any way to make MemForge change
 a process without being asked to, or gain access that the operating system would have denied.
 
+The [audit](docs/security-audit.md) lists what is already known.
 The [security model](docs/security-model.md) describes what MemForge does and
 does not protect against.

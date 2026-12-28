@@ -53,9 +53,13 @@ its paths and the layout of its memory. It may be hostile. For that reason:
   searches have limits for depth and size.
 - A length from a snapshot file is checked before it is used for an allocation,
   and compressed data can only expand to a fixed size.
+- Saved scan results are checked line by line, and only used with the same run of
+  the process.
 - Control characters and marks that reverse the reading direction are replaced
   in all text for the terminal, so that a process cannot send escape sequences
   through its name. JSON output escapes control characters.
+
+The [security audit](security-audit.md) lists what a review of the code found.
 
 ## Snapshots
 
@@ -72,4 +76,5 @@ personal data. Whoever can read the file can read those secrets.
 - The owner of the process is not recorded.
 - An integrity hash detects damage. It does not keep the contents secret, and it
   does not prove who made the file.
-- `.gitignore` excludes snapshot files.
+- `.gitignore` excludes snapshot files and saved scan results. The latter contain
+  the values that were found.

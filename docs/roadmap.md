@@ -9,28 +9,25 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 0 | Research and architecture | Done |
 | 1 | Repository foundation | Done, except a first CI run |
 | 2 | Core and backends | Windows and Linux done, macOS untested |
-| 3 | Scanner | Done, some options are missing |
-| 4 | Memory editor | Done, pointer-sized values are missing |
+| 3 | Scanner | Done |
+| 4 | Memory editor | Done |
 | 5 | Freeze engine | Done |
 | 6 | Protection manager | Done, not possible on Linux |
 | 7 | Pointer scanner | Done |
 | 8 | Snapshots and monitor | Done |
 | 9 | CLI and TUI | Done |
-| 10 | Optimization and release | **Next** |
+| 10 | Optimization and release | Done, except what needs a push |
 
-## Next: phase 10
+## Next
 
-1. The gaps in the scanner listed below.
-2. Benchmarks for writing and freezing, and scans of a large program.
-3. A security audit of all `unsafe` code and all untrusted input.
-4. A check of the documentation against the program.
-5. The steps [before a release](#before-a-release). They need the repository to be
-   pushed.
+The steps [before a release](#before-a-release), which need the repository to be
+pushed. Version 1.0 also requires macOS to be tested, so the first release is
+0.1.0.
 
 ## Gaps in finished phases
 
-- Scanner: pointer-sized integers, increased by and decreased by, a tolerance
-  for floats, saving and loading results.
+- The pointer scanner searches writable memory or all of it, but no other choice of
+  regions.
 - A pointer path is followed once at the start. If the program moves the value
   later, freezing and watching stay at the old address.
 
@@ -50,7 +47,7 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 - **BSD has no backend**, as decided in
   [ADR 0004](adr/0004-no-bsd-backend-yet.md). Android compiles but is untested.
 - **Benchmarks** were only run on one Windows machine, see
-  [performance](performance.md). The time a write takes was not measured.
+  [performance](performance.md).
 - **The terminal interface** was tried in a real terminal on Linux only. On
   Windows its tests pass, but they draw to memory.
 

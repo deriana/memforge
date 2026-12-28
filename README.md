@@ -77,6 +77,7 @@ what your system requires.
 | `crates/memforge-cli` | The `memforge` program |
 | `crates/memforge-tui` | The terminal interface |
 | `tests/integration` | Tests against a process with known memory contents |
+| `scripts` | Lists the licenses of the dependencies |
 | `docs` | Requirements, architecture and decision records |
 
 The [architecture document](docs/architecture.md) describes how they depend on
@@ -84,6 +85,7 @@ each other.
 
 ## Documentation
 
+- [User guide](docs/user-guide.md), with an example from beginning to end
 - [Command line guide](docs/cli.md)
 - [Terminal interface](docs/tui.md)
 - [Pointer scanning](docs/pointer-scanning.md)
@@ -92,10 +94,10 @@ each other.
 - [Platform support](docs/platform-support.md)
 - [Memory model](docs/memory-model.md)
 - [Snapshot format](docs/snapshot-format.md)
-- [Security model](docs/security-model.md)
+- [Security model](docs/security-model.md) and [audit](docs/security-audit.md)
 - [Performance](docs/performance.md)
 - [Roadmap and status](docs/roadmap.md), [requirement tracking](docs/requirements.md)
-- [Contributing](CONTRIBUTING.md)
+- [Developer guide](docs/developer-guide.md) and [contributing](CONTRIBUTING.md)
 
 ## Responsible use
 

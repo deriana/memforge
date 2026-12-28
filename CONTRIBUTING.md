@@ -1,5 +1,8 @@
 # Contributing
 
+The [developer guide](docs/developer-guide.md) explains how to build, test and
+change MemForge.
+
 ## Before you commit
 
 ```sh

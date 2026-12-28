@@ -86,6 +86,8 @@ share, namely cancellation, progress and reading around holes, is in core too.
 - Chunks are processed in parallel, one batch at a time. That bounds the memory
   in use and gives regular points to report progress and to cancel. Results
   come in address order and do not depend on the number of threads.
+- The remaining candidates can be saved and loaded, see
+  [ADR 0013](adr/0013-saved-scan-results.md).
 - Memory that cannot be read is skipped and counted. If the process exits, the
   scan fails and the session keeps its earlier results.
 

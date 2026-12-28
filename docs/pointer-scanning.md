@@ -56,7 +56,9 @@ An offset never leaves the memory without gaps that the pointer points into.
 | Links between pointers | 10 million | The scan stops and says so |
 | Pointers | 50 million | The scan fails, as each takes up 16 bytes |
 
-A smaller offset is the best way to get fewer and better paths.
+A smaller offset is the best way to get fewer and better paths. A program that uses
+several gigabytes can have more than 50 million pointers. `--max-pointers` and the
+settings of the terminal interface raise that limit.
 
 ## After a restart
 

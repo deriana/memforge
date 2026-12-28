@@ -32,12 +32,12 @@ macOS has never been run, so nothing is verified there. See
 | Requirement | Status |
 |---|---|
 | Integers, floats and byte arrays | Verified |
-| Pointer-sized integers | Pending |
+| Pointer-sized integers | Verified, as the type `ptr` in the CLI. In the TUI, `u32` or `u64` |
 | Equal, greater, less, between, unknown, increased, decreased, changed, unchanged | Verified |
-| Increased by, decreased by | Pending |
+| Increased by, decreased by | Verified |
 | First scan, next scan, clear | Verified |
-| Save and load results | Pending |
-| Tolerance for floats | In progress, `between` can be used instead |
+| Save and load results | Verified |
+| Tolerance for floats | Verified |
 | Alignment, chunks, parallel, progress, cancellation, bounded memory | Verified |
 | Byte patterns with wildcards, several at once, across chunks | Verified |
 
@@ -46,7 +46,7 @@ macOS has never been run, so nothing is verified there. See
 | Requirement | Status |
 |---|---|
 | Typed values and raw bytes | Verified |
-| Pointer-sized values | Pending |
+| Pointer-sized values | Verified, also with a 32-bit process on Windows |
 | Check process identity, range and protection | Verified |
 | Never change the protection silently | Verified |
 | Report failed and partial writes, read the result back | Verified |
@@ -112,6 +112,16 @@ macOS has never been run, so nothing is verified there. See
 | Choose the interval | Verified |
 | Groups | Verified in the TUI, the CLI has names only |
 | Never block the interface | Verified |
+
+## Release (8 to 14)
+
+| Requirement | Status |
+|---|---|
+| Benchmarks for scanning, writing, freezing, pointers and snapshots | Done on one Windows machine, see [performance](performance.md) |
+| Security and stability | Done, see the [security audit](security-audit.md) |
+| Required documents | Done |
+| Tests on macOS and ARM64 | Implemented in CI, not run |
+| Release archives | Implemented as a workflow, not run |
 
 ## Platforms (2, 5)
 

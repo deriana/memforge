@@ -35,8 +35,7 @@ the system is slow, values are looked at less often, but no backlog builds up.
 | Entries | 1000 |
 | Size of one value | 4096 bytes |
 
-Holding one value with an interval of 10 ms took 0.17 s of processor time in 10
-seconds on one Windows machine, including the start of the program.
+[Performance](performance.md#freezing) has the processor time that this takes.
 
 ## Writing
 

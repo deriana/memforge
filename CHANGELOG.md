@@ -42,6 +42,12 @@ Planned as version 0.1.0.
 - Pointer paths can take the place of an address in the `memory` commands, the
   editor and the monitor.
 - `memforge memory freeze --also` keeps several values at once.
+- Scans accept a tolerance such as `100 +- 0.5` and changes by a known amount such
+  as `increased by 5`. The type `ptr` is an integer as large as a pointer.
+- The results of a scan can be saved, and a later scan can go on with them, with
+  `--output` and `--load` or on the scanner screen.
+- The number of pointers that a search remembers can be raised in the terminal
+  interface.
 - Regions show their initial protection and copy-on-write on Windows, and can be
   filtered by an exact protection.
 - Monitoring of a process for exits, restarts and changes of its memory layout.
