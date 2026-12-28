@@ -4,13 +4,13 @@
 
 mod common;
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use common::Fixture;
 use memforge_integration_tests::BUFFER_LEN;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// `MEMFORGE_CLI` can point to a different build of the program.
 fn program() -> PathBuf {
@@ -601,4 +601,70 @@ fn errors_have_their_own_exit_codes() {
     assert_eq!(run_with(&[], "").status.code(), Some(2));
     assert_eq!(failure(&["tui"]).0, 2, "there is no terminal");
     assert!(run_with(&["--version"], "").status.success());
+}
+
+#[test]
+fn an_agent_changes_a_value() {
+    let mut fixture = Fixture::start();
+    fixture.write(100, &1_234_567_891i32.to_ne_bytes());
+    let pid = fixture.pid().get();
+    let address = fixture.buffer.checked_add(100).unwrap().to_string();
+    let mut server = Command::new(program())
+        .args(["mcp", "--allow", &pid.to_string(), "--write"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut request = |method: &str, params: Value| -> Value {
+        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        writeln!(input, "{message}").unwrap();
+        let mut response: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        response["result"].take()
+    };
+    let started = request("initialize", json!({ "protocolVersion": "2025-11-25" }));
+    assert_eq!(started["serverInfo"]["name"], "memforge");
+    let mut call = |name: &str, arguments: Value| -> Value {
+        let result = request(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        );
+        assert_eq!(result["isError"], false, "{result}");
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(
+        call("list_processes", json!({}))["processes"][0]["pid"],
+        pid
+    );
+    let found = call(
+        "start_scan",
+        json!({ "pid": pid, "type": "i32", "condition": "1234567891", "limit": 200 }),
+    );
+    let results = found["results"].as_array().unwrap();
+    assert!(results.iter().any(|result| result["address"] == address));
+    let write = json!({
+        "pid": pid, "address": address, "type": "i32", "expected": "1234567891", "value": "9999",
+    });
+    assert_eq!(call("write_value", write)["current"], "9999");
+    let paths = call(
+        "find_pointer_paths",
+        json!({ "pid": pid, "address": address }),
+    );
+    let path = &paths["paths"][0];
+    let read = json!({ "pid": pid, "address": path, "type": "i32" });
+    assert_eq!(call("read_value", read)["value"], "9999");
+    assert_eq!(fixture.contents(100, 4), 9999i32.to_ne_bytes());
+
+    // It ends together with the client.
+    drop(input);
+    let end = server.wait_with_output().unwrap();
+    assert!(end.status.success());
+    let log = String::from_utf8(end.stderr).unwrap();
+    assert!(
+        log.contains("changed i32") && !log.contains("9999"),
+        "{log}"
+    );
+    assert_eq!(failure(&["mcp", "--allow", "4294967295"]).0, 4);
 }

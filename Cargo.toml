@@ -13,6 +13,7 @@ memforge-app = { path = "crates/memforge-app" }
 memforge-cli = { path = "crates/memforge-cli" }
 memforge-core = { path = "crates/memforge-core" }
 memforge-freeze = { path = "crates/memforge-freeze" }
+memforge-mcp = { path = "crates/memforge-mcp" }
 memforge-memory = { path = "crates/memforge-memory" }
 memforge-monitor = { path = "crates/memforge-monitor" }
 memforge-platform = { path = "crates/memforge-platform" }

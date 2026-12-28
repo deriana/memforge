@@ -57,6 +57,19 @@ pub enum Command {
         )]
         folder: PathBuf,
     },
+    /// Let an AI agent search and change memory through MCP
+    ///
+    /// The program of the agent starts this command and talks to it over the
+    /// standard streams. The agent only reaches the allowed processes.
+    Mcp {
+        /// Process that the agent may reach, by its full name or its pid; can
+        /// be repeated
+        #[arg(long, value_name = "NAME|PID", required = true)]
+        allow: Vec<String>,
+        /// Let the agent change and freeze values without asking you
+        #[arg(long)]
+        write: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

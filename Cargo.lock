@@ -722,6 +722,7 @@ dependencies = [
  "memforge-app",
  "memforge-core",
  "memforge-freeze",
+ "memforge-mcp",
  "memforge-memory",
  "memforge-monitor",
  "memforge-platform",
@@ -768,6 +769,19 @@ dependencies = [
  "rayon",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "memforge-mcp"
+version = "0.1.0"
+dependencies = [
+ "memforge-app",
+ "memforge-core",
+ "memforge-freeze",
+ "memforge-memory",
+ "memforge-pointer",
+ "memforge-scanner",
+ "serde_json",
 ]
 
 [[package]]

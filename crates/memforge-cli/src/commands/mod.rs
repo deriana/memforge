@@ -32,6 +32,19 @@ pub fn run(command: Command, output: &mut Output) -> Result<()> {
         Command::Scan(arguments) => scan::run(arguments, platform, output),
         Command::Pointer(command) => pointer::run(command, platform, output),
         Command::Snapshot(command) => snapshot::run(command, platform, output),
+        Command::Mcp { allow, write } => {
+            let options = memforge_mcp::Options {
+                allowed: allow,
+                write,
+            };
+            memforge_mcp::serve(
+                platform,
+                &options,
+                std::io::BufReader::new(std::io::stdin()),
+                &mut std::io::stdout(),
+                &mut std::io::stderr(),
+            )
+        }
         Command::Tui { .. } => Ok(()), // handled above
     }
 }

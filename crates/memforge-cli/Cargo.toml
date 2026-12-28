@@ -16,6 +16,7 @@ ctrlc.workspace = true
 memforge-app.workspace = true
 memforge-core.workspace = true
 memforge-freeze.workspace = true
+memforge-mcp.workspace = true
 memforge-memory.workspace = true
 memforge-monitor.workspace = true
 memforge-platform.workspace = true

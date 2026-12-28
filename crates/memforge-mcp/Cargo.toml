@@ -1,0 +1,19 @@
+[package]
+name = "memforge-mcp"
+description = "Lets AI agents use MemForge through the Model Context Protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memforge-app.workspace = true
+memforge-core.workspace = true
+memforge-freeze.workspace = true
+memforge-memory.workspace = true
+memforge-pointer.workspace = true
+memforge-scanner.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
