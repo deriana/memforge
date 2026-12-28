@@ -58,7 +58,8 @@ jobs:
           - { name: macOS ARM64, runner: macos-latest }
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --workspace --locked
+      # All failures are of interest, not only the first one.
+      - run: cargo test --workspace --locked --no-fail-fast
       - name: Test against a 32-bit process
         if: matrix.runner == 'windows-latest'
         shell: bash
