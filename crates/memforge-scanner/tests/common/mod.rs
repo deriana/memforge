@@ -1,6 +1,7 @@
 //! An in-memory process for tests and benchmarks.
 
 use std::sync::RwLock;
+use std::time::Duration;
 
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, ProcessId, ProcessInfo,
@@ -11,6 +12,7 @@ pub struct FakeProcess {
     info: ProcessInfo,
     segments: RwLock<Vec<(u64, Vec<u8>)>>,
     exited: RwLock<bool>,
+    delay: RwLock<Duration>,
 }
 
 #[allow(dead_code)] // each test and benchmark uses a part of it
@@ -27,6 +29,7 @@ impl FakeProcess {
             },
             segments: RwLock::default(),
             exited: RwLock::default(),
+            delay: RwLock::default(),
         }
     }
 
@@ -59,6 +62,11 @@ impl FakeProcess {
             .retain(|(base, _)| *base != address);
     }
 
+    /// Makes every read take at least this long.
+    pub fn slow_down(&self, delay: Duration) {
+        *self.delay.write().unwrap() = delay;
+    }
+
     pub fn exit(&self) {
         *self.exited.write().unwrap() = true;
     }
@@ -82,6 +90,10 @@ impl ProcessMemory for FakeProcess {
     }
 
     fn read(&self, address: MemoryAddress, buffer: &mut [u8]) -> Result<usize> {
+        let delay = *self.delay.read().unwrap();
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
         if *self.exited.read().unwrap() {
             return Err(Error::ProcessExited(self.info.pid));
         }

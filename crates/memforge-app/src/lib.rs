@@ -9,14 +9,40 @@ mod watch;
 pub use snapshots::{
     SnapshotFile, default_snapshot_name, list_snapshots, save_snapshot, selected_bytes,
 };
-pub use text::{format_size, format_timestamp, parse_range, parse_size, printable};
+pub use text::{format_size, format_timestamp, hex_line, parse_range, parse_size, printable};
 pub use watch::{WatchEvent, Watcher};
 
-use memforge_core::{MemoryRegion, ProcessMemory, RegionFilter, Result};
+use memforge_core::reading::read_with_holes;
+use memforge_core::{
+    AddressRange, Error, MemoryAddress, MemoryRegion, ProcessMemory, RegionFilter, Result,
+};
 
 /// The regions of a process that match `filter`.
 pub fn regions(memory: &dyn ProcessMemory, filter: &RegionFilter) -> Result<Vec<MemoryRegion>> {
     let mut regions = memory.regions()?;
     regions.retain(|region| filter.matches(region));
     Ok(regions)
+}
+
+/// Reads `len` bytes, with `None` for the ones that cannot be read. At the end
+/// of the address space there are fewer.
+pub fn read_bytes(
+    memory: &dyn ProcessMemory,
+    address: MemoryAddress,
+    len: usize,
+) -> Result<Vec<Option<u8>>> {
+    let left = usize::try_from(u64::MAX - address.get()).unwrap_or(usize::MAX);
+    let mut buffer = vec![0; len.min(left)];
+    let mut readable = Vec::new();
+    read_with_holes(memory, address, &mut buffer, &mut readable)?;
+    if readable.is_empty() {
+        return Err(Error::Unreadable(AddressRange::new(address, len as u64)?));
+    }
+    let mut bytes = vec![None; buffer.len()];
+    for part in readable {
+        for index in part {
+            bytes[index] = Some(buffer[index]);
+        }
+    }
+    Ok(bytes)
 }

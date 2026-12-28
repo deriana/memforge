@@ -60,6 +60,11 @@ impl Watcher {
         &self.process
     }
 
+    /// The memory regions as of the latest check, if they are being watched.
+    pub fn regions(&self) -> Option<&[MemoryRegion]> {
+        self.target.as_ref().map(|target| target.regions.as_slice())
+    }
+
     pub fn is_running(&self) -> bool {
         self.running
     }

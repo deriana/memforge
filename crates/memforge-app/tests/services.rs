@@ -1,90 +1,13 @@
 //! Tests the services on an in-memory platform.
 
-#[path = "../../memforge-scanner/tests/common/mod.rs"]
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use common::FakeProcess;
+use common::{FakePlatform, FakeProcess};
 use memforge_app::{WatchEvent, Watcher, list_snapshots, save_snapshot};
-use memforge_core::{
-    Control, Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId,
-    ProcessInfo, ProcessMemory, Result,
-};
+use memforge_core::{Control, ProcessId, ProcessMemory};
 use memforge_snapshot::CaptureOptions;
-
-/// Processes that the test can change while they are watched.
-#[derive(Default)]
-struct FakePlatform {
-    processes: Mutex<Vec<(ProcessInfo, Option<Arc<FakeProcess>>)>>,
-}
-
-impl FakePlatform {
-    fn start(&self, pid: u32, start_time: u64, memory: Option<Arc<FakeProcess>>) {
-        let info = ProcessInfo {
-            start_time: Some(start_time),
-            path: Some("/bin/app".into()),
-            ..ProcessInfo::new(ProcessId::new(pid), "app")
-        };
-        self.processes.lock().unwrap().push((info, memory));
-    }
-
-    fn stop(&self, pid: u32) {
-        self.processes
-            .lock()
-            .unwrap()
-            .retain(|(info, _)| info.pid.get() != pid);
-    }
-}
-
-struct Attached(Arc<FakeProcess>);
-
-impl ProcessMemory for Attached {
-    fn process(&self) -> &ProcessInfo {
-        self.0.process()
-    }
-
-    fn regions(&self) -> Result<Vec<MemoryRegion>> {
-        self.0.regions()
-    }
-
-    fn read(&self, address: MemoryAddress, buffer: &mut [u8]) -> Result<usize> {
-        self.0.read(address, buffer)
-    }
-}
-
-impl Platform for FakePlatform {
-    fn capabilities(&self) -> PlatformCapabilities {
-        PlatformCapabilities::new("fake")
-    }
-
-    fn processes(&self) -> Result<Vec<ProcessInfo>> {
-        let processes = self.processes.lock().unwrap();
-        Ok(processes.iter().map(|(info, _)| info.clone()).collect())
-    }
-
-    fn process(&self, pid: ProcessId) -> Result<ProcessInfo> {
-        self.processes()?
-            .into_iter()
-            .find(|info| info.pid == pid)
-            .ok_or(Error::ProcessNotFound(pid))
-    }
-
-    fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
-        self.process(pid)?;
-        let processes = self.processes.lock().unwrap();
-        let memory = processes
-            .iter()
-            .find_map(|(info, memory)| (info.pid == pid).then(|| memory.clone()).flatten());
-        match memory {
-            Some(memory) => Ok(Box::new(Attached(memory))),
-            None => Err(Error::PermissionDenied {
-                operation: "attach".into(),
-                hint: "none".into(),
-            }),
-        }
-    }
-}
 
 #[test]
 fn a_restart_is_told_apart_from_other_instances() {
@@ -128,7 +51,7 @@ fn changes_of_the_layout_and_the_name_are_reported() {
     platform.start(1, 10, Some(memory.clone()));
     let mut watcher = Watcher::new(&platform, ProcessId::new(1)).unwrap();
     memory.unmap(0x5000);
-    platform.processes.lock().unwrap()[0].0.name = "renamed".into();
+    platform.rename(1, "renamed");
     let events = watcher.poll(&platform).unwrap();
     let [
         WatchEvent::RegionsChanged(changes),

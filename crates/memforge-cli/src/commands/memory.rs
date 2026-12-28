@@ -1,6 +1,4 @@
-use std::ops::Range;
-
-use memforge_core::reading::read_with_holes;
+use memforge_app::{hex_line, read_bytes};
 use memforge_core::{AddressRange, Error, MemoryAddress, Platform, ProcessId, Result};
 use serde_json::{Value, json};
 
@@ -42,65 +40,28 @@ fn read(
             "at most {MAX_LENGTH} bytes can be shown at once; use a snapshot for more"
         )));
     }
-    let range = AddressRange::new(address, length)?;
+    // Fails if the range is empty or leaves the address space.
+    AddressRange::new(address, length)?;
     let memory = platform.attach(pid)?;
-    let mut buffer = vec![0; length as usize];
-    let mut readable = Vec::new();
-    read_with_holes(memory.as_ref(), address, &mut buffer, &mut readable)?;
-    if readable.is_empty() {
-        return Err(Error::Unreadable(range));
-    }
+    let bytes = read_bytes(memory.as_ref(), address, length as usize)?;
     if output.is_json() {
-        let parts: Vec<Value> = readable
-            .iter()
-            .map(|part| {
-                let address = MemoryAddress::new(address.get() + part.start as u64);
-                json!({ "address": address.to_string(), "bytes": json::hex(&buffer[part.clone()]) })
-            })
-            .collect();
+        // Parts that could not be read are left out.
+        let mut parts: Vec<Value> = Vec::new();
+        let mut start = 0;
+        for part in bytes.chunk_by(|a, b| a.is_some() == b.is_some()) {
+            let readable: Vec<u8> = part.iter().copied().flatten().collect();
+            if !readable.is_empty() {
+                let address = MemoryAddress::new(address.get() + start);
+                parts
+                    .push(json!({ "address": address.to_string(), "bytes": json::hex(&readable) }));
+            }
+            start += part.len() as u64;
+        }
         return output.document("memory", parts.into());
     }
-    for start in (0..buffer.len()).step_by(BYTES_PER_LINE) {
-        let end = buffer.len().min(start + BYTES_PER_LINE);
-        let address = MemoryAddress::new(address.get() + start as u64);
-        output.line(hex_line(address, &buffer, start..end, &readable))?;
+    for (index, line) in bytes.chunks(BYTES_PER_LINE).enumerate() {
+        let start = address.get() + (index * BYTES_PER_LINE) as u64;
+        output.line(hex_line(MemoryAddress::new(start), line))?;
     }
     Ok(())
-}
-
-fn hex_line(
-    address: MemoryAddress,
-    buffer: &[u8],
-    line: Range<usize>,
-    readable: &[Range<usize>],
-) -> String {
-    let (mut numbers, mut text) = (String::new(), String::new());
-    for index in line {
-        if readable.iter().any(|part| part.contains(&index)) {
-            let byte = buffer[index];
-            numbers += &format!("{byte:02x} ");
-            let visible = byte.is_ascii_graphic() || byte == b' ';
-            text.push(if visible { byte.into() } else { '.' });
-        } else {
-            numbers += "?? ";
-            text.push('?');
-        }
-    }
-    format!("{address}  {numbers:<48} {text}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unreadable_bytes_are_marked() {
-        let line = hex_line(
-            MemoryAddress::new(0x10),
-            b"A\0\x7f",
-            0..3,
-            std::slice::from_ref(&(0..2)),
-        );
-        assert_eq!(line, format!("0x000000000010  {:<48} A.?", "41 00 ?? "));
-    }
 }

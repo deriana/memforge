@@ -1,0 +1,94 @@
+//! An in-memory platform for tests.
+
+#[path = "../../../memforge-scanner/tests/common/mod.rs"]
+mod process;
+
+use std::sync::{Arc, Mutex};
+
+use memforge_core::{
+    Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId, ProcessInfo,
+    ProcessMemory, Result,
+};
+pub use process::FakeProcess;
+
+/// Processes that the test can change while they are watched.
+#[derive(Default)]
+pub struct FakePlatform {
+    processes: Mutex<Vec<(ProcessInfo, Option<Arc<FakeProcess>>)>>,
+}
+
+#[allow(dead_code)] // each test uses a part of it
+impl FakePlatform {
+    pub fn start(&self, pid: u32, start_time: u64, memory: Option<Arc<FakeProcess>>) {
+        let info = ProcessInfo {
+            start_time: Some(start_time),
+            path: Some("/bin/app".into()),
+            ..ProcessInfo::new(ProcessId::new(pid), "app")
+        };
+        self.processes.lock().unwrap().push((info, memory));
+    }
+
+    pub fn stop(&self, pid: u32) {
+        self.processes
+            .lock()
+            .unwrap()
+            .retain(|(info, _)| info.pid.get() != pid);
+    }
+
+    pub fn rename(&self, pid: u32, name: &str) {
+        for (info, _) in self.processes.lock().unwrap().iter_mut() {
+            if info.pid.get() == pid {
+                info.name = name.into();
+            }
+        }
+    }
+}
+
+struct Attached(Arc<FakeProcess>);
+
+impl ProcessMemory for Attached {
+    fn process(&self) -> &ProcessInfo {
+        self.0.process()
+    }
+
+    fn regions(&self) -> Result<Vec<MemoryRegion>> {
+        self.0.regions()
+    }
+
+    fn read(&self, address: MemoryAddress, buffer: &mut [u8]) -> Result<usize> {
+        self.0.read(address, buffer)
+    }
+}
+
+impl Platform for FakePlatform {
+    fn capabilities(&self) -> PlatformCapabilities {
+        PlatformCapabilities::new("fake")
+    }
+
+    fn processes(&self) -> Result<Vec<ProcessInfo>> {
+        let processes = self.processes.lock().unwrap();
+        Ok(processes.iter().map(|(info, _)| info.clone()).collect())
+    }
+
+    fn process(&self, pid: ProcessId) -> Result<ProcessInfo> {
+        self.processes()?
+            .into_iter()
+            .find(|info| info.pid == pid)
+            .ok_or(Error::ProcessNotFound(pid))
+    }
+
+    fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
+        self.process(pid)?;
+        let processes = self.processes.lock().unwrap();
+        let memory = processes
+            .iter()
+            .find_map(|(info, memory)| (info.pid == pid).then(|| memory.clone()).flatten());
+        match memory {
+            Some(memory) => Ok(Box::new(Attached(memory))),
+            None => Err(Error::PermissionDenied {
+                operation: "attach".into(),
+                hint: "none".into(),
+            }),
+        }
+    }
+}

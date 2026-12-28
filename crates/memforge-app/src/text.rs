@@ -108,9 +108,35 @@ pub fn format_timestamp(seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
+/// Up to 16 bytes as numbers and as text, with `?` for the unreadable ones.
+pub fn hex_line(address: MemoryAddress, bytes: &[Option<u8>]) -> String {
+    let (mut numbers, mut text) = (String::new(), String::new());
+    for byte in bytes {
+        match byte {
+            Some(byte) => {
+                numbers += &format!("{byte:02x} ");
+                let visible = byte.is_ascii_graphic() || *byte == b' ';
+                text.push(if visible { char::from(*byte) } else { '.' });
+            }
+            None => {
+                numbers += "?? ";
+                text.push('?');
+            }
+        }
+    }
+    // 80 columns with an address of 48 bits.
+    format!("{address}  {numbers:<48}{text}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_bytes_are_marked() {
+        let line = hex_line(MemoryAddress::new(0x10), &[Some(b'A'), Some(0), None]);
+        assert_eq!(line, format!("0x000000000010  {:<48}A.?", "41 00 ?? "));
+    }
 
     #[test]
     fn dangerous_characters_are_replaced() {
