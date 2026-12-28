@@ -19,6 +19,8 @@ pub fn error_kind(error: &Error) -> &'static str {
         Error::ProcessMismatch { .. } => "process_mismatch",
         Error::Unsupported { .. } => "unsupported",
         Error::Unreadable(_) => "unreadable",
+        Error::Unwritable { .. } => "unwritable",
+        Error::PartialWrite { .. } => "partial_write",
         Error::InvalidInput(_) => "invalid_input",
         Error::InvalidFile(_) => "invalid_file",
         Error::LimitExceeded(_) => "limit_exceeded",

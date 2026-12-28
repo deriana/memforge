@@ -172,10 +172,6 @@ fn an_unknown_pid_is_not_found() {
 fn reported_capabilities_match_what_the_tests_use() {
     let capabilities = native().capabilities();
     for capability in Capability::ALL {
-        assert_eq!(
-            capabilities.get(capability).is_usable(),
-            capability != Capability::MemoryWriting,
-            "{capability}"
-        );
+        assert!(capabilities.get(capability).is_usable(), "{capability}");
     }
 }

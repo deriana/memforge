@@ -1,4 +1,4 @@
-//! Region listing and memory reads.
+//! Region listing, memory reads and writes.
 
 use std::io;
 
@@ -7,13 +7,13 @@ use mach2::kern_return::{KERN_INVALID_ADDRESS, KERN_SUCCESS, kern_return_t};
 use mach2::mach_port::mach_port_deallocate;
 use mach2::port::{MACH_PORT_NULL, mach_port_t};
 use mach2::traps::{mach_task_self, task_for_pid};
-use mach2::vm::{mach_vm_read_overwrite, mach_vm_region};
+use mach2::vm::{mach_vm_read_overwrite, mach_vm_region, mach_vm_write};
 use mach2::vm_prot::{VM_PROT_EXECUTE, VM_PROT_READ, VM_PROT_WRITE};
 use mach2::vm_region::{VM_REGION_BASIC_INFO_64, vm_region_basic_info_64};
 use memforge_core::backend::{mark_images, read_by_page};
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryType, ProcessId,
-    ProcessInfo, ProcessMemory, Result,
+    ProcessInfo, ProcessMemory, Result, WritableMemory,
 };
 
 use crate::process;
@@ -188,6 +188,35 @@ impl ProcessMemory for MacProcess {
         } else {
             let range = AddressRange::new(address, buffer.len() as u64)?;
             Err(Error::Unreadable(range))
+        }
+    }
+}
+
+impl WritableMemory for MacProcess {
+    fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        let range = AddressRange::new(address, data.len() as u64)?;
+        let len = u32::try_from(data.len())
+            .map_err(|_| Error::InvalidInput("too many bytes for one write".into()))?;
+        // SAFETY: `data` is readable for `len` bytes. The address is only used
+        // in the target, where the kernel validates it and respects the
+        // protection of each page.
+        let status =
+            unsafe { mach_vm_write(self.task.0, address.get(), data.as_ptr() as usize, len) };
+        if status == KERN_SUCCESS {
+            Ok(data.len())
+        } else if self.has_exited() {
+            Err(Error::ProcessExited(self.info.pid))
+        } else {
+            Err(Error::Unwritable {
+                range,
+                reason: format!(
+                    "it is not mapped, or its protection does not allow writing \
+                     (Mach error {status:#x})"
+                ),
+            })
         }
     }
 }

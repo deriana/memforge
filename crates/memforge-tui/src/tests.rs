@@ -267,7 +267,7 @@ fn every_screen_fits_every_size() {
     session.shows(&[
         "Capabilities on fake",
         "memory writing",
-        "MemForge is read-only",
+        "not implemented by this backend",
     ]);
     session.enter("6 ");
     session.shows(&["Scan only writable memory", "off"]);

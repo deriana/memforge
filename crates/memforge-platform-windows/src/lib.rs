@@ -1,7 +1,7 @@
 //! Windows backend.
 //!
 //! Processes come from the Tool Help API, regions from `VirtualQueryEx` and
-//! memory from `ReadProcessMemory`. The crate is empty on other systems.
+//! memory from `ReadProcessMemory` and `WriteProcessMemory`. The crate is empty on other systems.
 
 #![cfg(windows)]
 
@@ -10,7 +10,7 @@ mod process;
 
 use memforge_core::{
     Capability, Error, Platform, PlatformCapabilities, ProcessId, ProcessInfo, ProcessMemory,
-    Result, Support,
+    Result, Support, WritableMemory,
 };
 
 use crate::memory::WindowsProcess;
@@ -40,6 +40,7 @@ impl Platform for WindowsPlatform {
                 restricted("VirtualQueryEx"),
             )
             .with(Capability::MemoryReading, restricted("ReadProcessMemory"))
+            .with(Capability::MemoryWriting, restricted("WriteProcessMemory"))
     }
 
     fn processes(&self) -> Result<Vec<ProcessInfo>> {
@@ -57,6 +58,10 @@ impl Platform for WindowsPlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
-        Ok(Box::new(WindowsProcess::open(pid)?))
+        Ok(Box::new(WindowsProcess::open(pid, false)?))
+    }
+
+    fn attach_writable(&self, pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
+        Ok(Box::new(WindowsProcess::open(pid, true)?))
     }
 }

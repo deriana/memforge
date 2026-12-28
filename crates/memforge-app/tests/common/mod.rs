@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use memforge_core::{
     Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId, ProcessInfo,
-    ProcessMemory, Result,
+    ProcessMemory, Result, WritableMemory,
 };
 pub use process::FakeProcess;
 
@@ -60,6 +60,13 @@ impl ProcessMemory for Attached {
     }
 }
 
+impl WritableMemory for Attached {
+    fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize> {
+        self.0.write(address.get(), data);
+        Ok(data.len())
+    }
+}
+
 impl Platform for FakePlatform {
     fn capabilities(&self) -> PlatformCapabilities {
         PlatformCapabilities::new("fake")
@@ -78,13 +85,23 @@ impl Platform for FakePlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
+        Ok(Box::new(self.find(pid)?))
+    }
+
+    fn attach_writable(&self, pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
+        Ok(Box::new(self.find(pid)?))
+    }
+}
+
+impl FakePlatform {
+    fn find(&self, pid: ProcessId) -> Result<Attached> {
         self.process(pid)?;
         let processes = self.processes.lock().unwrap();
         let memory = processes
             .iter()
             .find_map(|(info, memory)| (info.pid == pid).then(|| memory.clone()).flatten());
         match memory {
-            Some(memory) => Ok(Box::new(Attached(memory))),
+            Some(memory) => Ok(Attached(memory)),
             None => Err(Error::PermissionDenied {
                 operation: "attach".into(),
                 hint: "none".into(),

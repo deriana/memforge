@@ -11,7 +11,7 @@ mod process;
 
 use memforge_core::{
     Capability, Platform, PlatformCapabilities, ProcessId, ProcessInfo, ProcessMemory, Result,
-    Support,
+    Support, WritableMemory,
 };
 
 use crate::memory::MacProcess;
@@ -43,6 +43,7 @@ impl Platform for MacPlatform {
                 Capability::MemoryReading,
                 restricted("mach_vm_read_overwrite"),
             )
+            .with(Capability::MemoryWriting, restricted("mach_vm_write"))
     }
 
     fn processes(&self) -> Result<Vec<ProcessInfo>> {
@@ -57,6 +58,11 @@ impl Platform for MacPlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
+        Ok(Box::new(MacProcess::open(pid)?))
+    }
+
+    fn attach_writable(&self, pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
+        // A task port always allows both.
         Ok(Box::new(MacProcess::open(pid)?))
     }
 }

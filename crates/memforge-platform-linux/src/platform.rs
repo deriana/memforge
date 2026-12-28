@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use memforge_core::{
     Capability, Error, Platform, PlatformCapabilities, ProcessArchitecture, ProcessId, ProcessInfo,
-    ProcessMemory, Result, Support,
+    ProcessMemory, Result, Support, WritableMemory,
 };
 
 use crate::memory::LinuxProcess;
@@ -33,7 +33,8 @@ impl Platform for LinuxPlatform {
                 .with(Capability::ProcessEnumeration, missing())
                 .with(Capability::RegionInspection, missing())
                 .with(Capability::PermissionInspection, missing())
-                .with(Capability::MemoryReading, missing());
+                .with(Capability::MemoryReading, missing())
+                .with(Capability::MemoryWriting, missing());
         }
         let maps = || Support::Restricted {
             backend: "/proc/<pid>/maps".into(),
@@ -57,6 +58,13 @@ impl Platform for LinuxPlatform {
                 Capability::MemoryReading,
                 Support::Restricted {
                     backend: "process_vm_readv".into(),
+                    condition: read_condition(),
+                },
+            )
+            .with(
+                Capability::MemoryWriting,
+                Support::Restricted {
+                    backend: "process_vm_writev".into(),
                     condition: read_condition(),
                 },
             )
@@ -85,6 +93,12 @@ impl Platform for LinuxPlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
+        let info = self.process(pid)?;
+        Ok(Box::new(LinuxProcess::open(info)?))
+    }
+
+    fn attach_writable(&self, pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
+        // The kernel checks reading and writing in the same way.
         let info = self.process(pid)?;
         Ok(Box::new(LinuxProcess::open(info)?))
     }

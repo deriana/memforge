@@ -32,6 +32,13 @@ pub enum Error {
     #[error("memory at {0} cannot be read")]
     Unreadable(AddressRange),
 
+    #[error("memory at {range} was not changed: {reason}")]
+    Unwritable { range: AddressRange, reason: String },
+
+    /// The first `written` bytes of the range hold new contents now.
+    #[error("only the first {written} bytes at {range} were changed")]
+    PartialWrite { range: AddressRange, written: usize },
+
     #[error("invalid input: {0}")]
     InvalidInput(String),
 

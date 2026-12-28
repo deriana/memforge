@@ -1,4 +1,4 @@
-//! Region listing and memory reads.
+//! Region listing, memory reads and writes.
 
 use std::fs::File;
 use std::io;
@@ -7,7 +7,7 @@ use std::os::unix::fs::FileExt;
 use memforge_core::backend::read_by_page;
 use memforge_core::{
     AddressRange, Capability, Error, MemoryAddress, MemoryRegion, ProcessInfo, ProcessMemory,
-    Result,
+    Result, WritableMemory,
 };
 
 use crate::parse::{self, Stat};
@@ -69,13 +69,16 @@ impl LinuxProcess {
         self.current_stat().is_none_or(|stat| stat.has_exited())
     }
 
+    fn raw_target(&self, address: MemoryAddress) -> io::Result<(libc::pid_t, usize)> {
+        let invalid = || io::Error::from_raw_os_error(libc::EFAULT);
+        Ok((
+            self.info.pid.get().try_into().map_err(|_| invalid())?,
+            address.get().try_into().map_err(|_| invalid())?,
+        ))
+    }
+
     fn read_some(&self, address: MemoryAddress, buffer: &mut [u8]) -> io::Result<usize> {
-        let (Ok(pid), Ok(address)) = (
-            libc::pid_t::try_from(self.info.pid.get()),
-            usize::try_from(address.get()),
-        ) else {
-            return Err(io::Error::from_raw_os_error(libc::EFAULT));
-        };
+        let (pid, address) = self.raw_target(address)?;
         let local = libc::iovec {
             iov_base: buffer.as_mut_ptr().cast(),
             iov_len: buffer.len(),
@@ -160,6 +163,58 @@ impl ProcessMemory for LinuxProcess {
                 address,
                 buffer.len() as u64,
             )?)),
+            Some(code) => Err(Error::os(operation, io::Error::from_raw_os_error(code))),
+        }
+    }
+}
+
+impl WritableMemory for LinuxProcess {
+    fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        // The pid could belong to another process by now. This leaves a tiny
+        // gap, because Linux offers no such call for a pidfd.
+        if self.has_exited() {
+            return Err(Error::ProcessExited(self.info.pid));
+        }
+        let result = self.raw_target(address).and_then(|(pid, address)| {
+            let local = libc::iovec {
+                // The call does not write through this pointer.
+                iov_base: data.as_ptr().cast_mut().cast(),
+                iov_len: data.len(),
+            };
+            let remote = libc::iovec {
+                iov_base: address as *mut _,
+                iov_len: data.len(),
+            };
+            // SAFETY: `local` describes `data`, which is only read. `remote` is
+            // only used in the target, where the kernel validates it and
+            // respects the protection of each page.
+            let count = unsafe { libc::process_vm_writev(pid, &local, 1, &remote, 1, 0) };
+            usize::try_from(count).map_err(|_| io::Error::last_os_error())
+        });
+        let operation = format!("change memory of process {}", self.info.pid);
+        let code = match result {
+            Ok(count) if count > 0 => return Ok(count),
+            Ok(_) => None,
+            Err(error) => error.raw_os_error(),
+        };
+        match code {
+            Some(libc::ESRCH) => Err(Error::ProcessExited(self.info.pid)),
+            Some(libc::EPERM | libc::EACCES) => Err(Error::PermissionDenied {
+                operation,
+                hint: read_condition(),
+            }),
+            Some(libc::ENOSYS) => Err(Error::Unsupported {
+                capability: Capability::MemoryWriting,
+                platform: "Linux".into(),
+                reason: "the kernel or a sandbox does not provide process_vm_writev".into(),
+            }),
+            None | Some(libc::EFAULT) => Err(Error::Unwritable {
+                range: AddressRange::new(address, data.len() as u64)?,
+                reason: "it is not mapped, or its protection does not allow writing".into(),
+            }),
             Some(code) => Err(Error::os(operation, io::Error::from_raw_os_error(code))),
         }
     }

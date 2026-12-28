@@ -1,4 +1,4 @@
-//! Region listing and memory reads.
+//! Region listing, memory reads and writes.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
@@ -6,11 +6,11 @@ use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use memforge_core::backend::read_by_page;
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryState, MemoryType,
-    ProcessId, ProcessInfo, ProcessMemory, Result,
+    ProcessId, ProcessInfo, ProcessMemory, Result, WritableMemory,
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW};
-use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_FREE, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION,
     PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD,
@@ -18,7 +18,8 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::ProcessStatus::K32GetMappedFileNameW;
 use windows_sys::Win32::System::Threading::{
-    PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ, WaitForSingleObject,
+    PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_OPERATION, PROCESS_VM_READ,
+    PROCESS_VM_WRITE, WaitForSingleObject,
 };
 
 use crate::process::{self, Details, from_wide};
@@ -33,9 +34,12 @@ pub(crate) struct WindowsProcess {
 }
 
 impl WindowsProcess {
-    pub fn open(pid: ProcessId) -> Result<Self> {
+    pub fn open(pid: ProcessId, writable: bool) -> Result<Self> {
         // Exactly what listing regions, reading and noticing an exit require.
-        let access = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_SYNCHRONIZE;
+        let mut access = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_SYNCHRONIZE;
+        if writable {
+            access |= PROCESS_VM_WRITE | PROCESS_VM_OPERATION;
+        }
         let handle = process::open(pid, access).map_err(|error| match os_code(&error) {
             Some(ERROR_ACCESS_DENIED) => denied(pid),
             // The idle process is listed but can never be opened.
@@ -106,6 +110,29 @@ impl WindowsProcess {
             )
         };
         succeeded != 0 && read == buffer.len()
+    }
+
+    /// How many bytes from `address` on, up to `len`, the process may write.
+    fn writable_len(&self, address: usize, len: usize) -> usize {
+        let mut done = 0;
+        while done < len {
+            let Some(current) = address.checked_add(done) else {
+                break;
+            };
+            let Ok(info) = self.query(current) else {
+                break;
+            };
+            let writable = info.State == MEM_COMMIT
+                && info.Protect & PAGE_GUARD == 0
+                && permissions(info.Protect).write;
+            // The query rounds down to a page, so this is never negative.
+            let skipped = current - info.BaseAddress as usize;
+            if !writable || info.RegionSize <= skipped {
+                break;
+            }
+            done = len.min(done + (info.RegionSize - skipped));
+        }
+        done
     }
 }
 
@@ -187,6 +214,44 @@ impl ProcessMemory for WindowsProcess {
         } else {
             let range = AddressRange::new(address, buffer.len() as u64)?;
             Err(Error::Unreadable(range))
+        }
+    }
+}
+
+impl WritableMemory for WindowsProcess {
+    fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        let mut written = 0;
+        if let Ok(target) = usize::try_from(address.get()) {
+            // `WriteProcessMemory` makes read-only pages writable by itself. To
+            // leave the protection alone, only offer it writable ones.
+            let len = self.writable_len(target, data.len());
+            if len > 0 {
+                // SAFETY: the handle is open and `data` holds at least `len`
+                // bytes. The address is only used in the target, where the OS
+                // validates it.
+                unsafe {
+                    WriteProcessMemory(
+                        self.handle.as_raw_handle(),
+                        target as *const _,
+                        data.as_ptr().cast(),
+                        len,
+                        &mut written,
+                    )
+                };
+            }
+        }
+        if written > 0 {
+            Ok(written)
+        } else if self.has_exited() {
+            Err(Error::ProcessExited(self.info.pid))
+        } else {
+            Err(Error::Unwritable {
+                range: AddressRange::new(address, data.len() as u64)?,
+                reason: "it is not mapped, or its protection does not allow writing".into(),
+            })
         }
     }
 }

@@ -6,8 +6,8 @@
 //! that each take a pid.
 
 use crate::address::MemoryAddress;
-use crate::capability::PlatformCapabilities;
-use crate::error::Result;
+use crate::capability::{Capability, PlatformCapabilities};
+use crate::error::{Error, Result};
 use crate::process::{ProcessId, ProcessInfo};
 use crate::region::MemoryRegion;
 
@@ -28,6 +28,18 @@ pub trait Platform: Send + Sync {
     /// Fails with [`Error::PermissionDenied`](crate::Error::PermissionDenied)
     /// if the OS refuses. Backends never try to raise their own privileges.
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>>;
+
+    /// Opens a process for reading and writing.
+    ///
+    /// This is separate from [`attach`](Self::attach), so that everything that
+    /// only reads does not even ask the OS for the right to write.
+    fn attach_writable(&self, _pid: ProcessId) -> Result<Box<dyn WritableMemory>> {
+        Err(Error::Unsupported {
+            capability: Capability::MemoryWriting,
+            platform: self.capabilities().platform().into(),
+            reason: "not implemented by this backend".into(),
+        })
+    }
 }
 
 /// Read-only access to the memory of one process.
@@ -48,4 +60,20 @@ pub trait ProcessMemory: Send + Sync {
     /// so a count of zero is only returned for an empty buffer. Bytes past the
     /// count are unspecified.
     fn read(&self, address: MemoryAddress, buffer: &mut [u8]) -> Result<usize>;
+}
+
+/// Access to the memory of one process that includes changing it.
+///
+/// Use `memforge-memory` instead of calling [`write`](Self::write) directly. It
+/// checks the target first and the result afterwards.
+pub trait WritableMemory: ProcessMemory {
+    /// Replaces memory with `data` and returns how many leading bytes were
+    /// written.
+    ///
+    /// Only memory that the process itself may write is changed. A backend must
+    /// not change the protection to get further, and has to prevent the OS from
+    /// doing so on its behalf. If not even the first byte could be written the
+    /// result is [`Error::Unwritable`], so a count of zero is only returned for
+    /// empty data.
+    fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize>;
 }

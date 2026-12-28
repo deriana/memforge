@@ -72,16 +72,8 @@ pub struct PlatformCapabilities {
 impl PlatformCapabilities {
     pub fn new(platform: impl Into<String>) -> Self {
         let entries = Capability::ALL.map(|capability| {
-            let reason = match capability {
-                Capability::MemoryWriting => "MemForge is read-only",
-                _ => "not implemented by this backend",
-            };
-            (
-                capability,
-                Support::Unsupported {
-                    reason: reason.into(),
-                },
-            )
+            let reason = "not implemented by this backend".into();
+            (capability, Support::Unsupported { reason })
         });
         Self {
             platform: platform.into(),
