@@ -1,4 +1,3 @@
-use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,9 +13,9 @@ use memforge_snapshot::{
 };
 use serde_json::json;
 
-use super::optional;
 use super::process::describe_regions;
 use super::region_table;
+use super::{confirm, optional};
 use crate::args::SnapshotCommand;
 use crate::interrupt::cancellable;
 use crate::json;
@@ -122,25 +121,6 @@ fn create(
         output.line(format_args!("{size} could not be read."))?;
     }
     Ok(())
-}
-
-fn confirm(question: &str) -> Result<()> {
-    if !std::io::stdin().is_terminal() {
-        return Err(Error::InvalidInput(
-            "saving memory to a file has to be confirmed; add --yes to do so in a script".into(),
-        ));
-    }
-    eprint!("{question}\nContinue? [y/N] ");
-    let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    std::io::stdin()
-        .read_line(&mut answer)
-        .map_err(|error| Error::os("read the answer", error))?;
-    if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-        Ok(())
-    } else {
-        Err(Error::Cancelled)
-    }
 }
 
 fn inspect(path: &Path, with_regions: bool, output: &mut Output) -> Result<()> {

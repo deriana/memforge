@@ -5,7 +5,9 @@ mod process;
 mod scan;
 mod snapshot;
 
-use memforge_core::{MemoryRegion, Platform, Result, Support};
+use std::io::{IsTerminal, Write};
+
+use memforge_core::{Error, MemoryRegion, Platform, Result, Support};
 use memforge_platform::native;
 use serde_json::{Value, json};
 
@@ -82,4 +84,30 @@ fn region_row(region: &MemoryRegion) -> [String; 7] {
 fn region_table(regions: &[MemoryRegion], output: &mut Output) -> Result<()> {
     let headers = ["START", "END", "SIZE", "PERM", "TYPE", "SHARING", "NAME"];
     output.table(headers, regions.iter().map(region_row))
+}
+
+/// Asks the user, who has to be at a terminal.
+fn confirm(question: &str) -> Result<()> {
+    if !std::io::stdin().is_terminal() {
+        return Err(Error::InvalidInput(
+            "this has to be confirmed; add --yes to do so in a script".into(),
+        ));
+    }
+    eprint!("{}\nContinue? [y/N] ", printable_lines(question));
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    std::io::stdin()
+        .read_line(&mut answer)
+        .map_err(|error| Error::os("read the answer", error))?;
+    if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        Err(Error::Cancelled)
+    }
+}
+
+/// The question may contain names chosen by others.
+fn printable_lines(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(memforge_app::printable).collect();
+    lines.join("\n")
 }

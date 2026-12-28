@@ -92,6 +92,32 @@ fn processes_and_memory_are_shown() {
 }
 
 #[test]
+fn a_value_is_changed_after_confirmation() {
+    let mut fixture = Fixture::start();
+    fixture.write(100, &128i32.to_ne_bytes());
+    let pid = fixture.pid().to_string();
+    let address = fixture.buffer.checked_add(100).unwrap().to_string();
+    let write = ["memory", "write", &pid, &address, "9999"];
+
+    // Without a terminal nobody can confirm.
+    assert_eq!(failure(&write), (2, "invalid_input".into()));
+    let unexpected = [&write[..], &["--yes", "--expect", "5"]].concat();
+    assert_eq!(failure(&unexpected), (1, "unwritable".into()));
+    assert_eq!(fixture.contents(100, 4), 128i32.to_ne_bytes());
+
+    let changed = document(&[&write[..], &["--yes", "--expect", "128"]].concat());
+    assert_eq!(changed["previous"], "128");
+    assert_eq!(changed["current"], "9999");
+    assert_eq!(changed["verified"], true);
+    assert_eq!(fixture.contents(100, 4), 9999i32.to_ne_bytes());
+
+    document(&["memory", "write", &pid, &address, "-1", "--yes"]);
+    assert_eq!(fixture.contents(100, 4), [255; 4]);
+    let text = run_with(&[&write[..], &["--yes"]].concat(), "").stdout;
+    assert!(String::from_utf8(text).unwrap().contains("from -1 to 9999"));
+}
+
+#[test]
 fn a_scan_is_narrowed_down_from_the_standard_input() {
     let mut fixture = Fixture::start();
     fixture.write(2000, &0x5EC2_E7A9i32.to_ne_bytes());

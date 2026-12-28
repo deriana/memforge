@@ -7,9 +7,9 @@ use memforge_app::{parse_range, parse_size};
 use memforge_core::{AddressRange, Error, MemoryAddress, ProcessId, RegionFilter};
 use memforge_scanner::{MemoryDataType, Pattern};
 
-/// Read-only process memory scanner and inspector.
+/// Process memory scanner, inspector and editor.
 ///
-/// Inspect only processes that you own or have permission to examine.
+/// Use it only on processes that you own or have permission to examine.
 #[derive(Debug, Parser)]
 #[command(name = "memforge", version, arg_required_else_help = true)]
 pub struct Arguments {
@@ -32,7 +32,7 @@ pub enum Command {
     /// List, inspect and watch processes
     #[command(subcommand)]
     Process(ProcessCommand),
-    /// Show the memory of a process
+    /// Show or change the memory of a process
     #[command(subcommand)]
     Memory(MemoryCommand),
     /// Search the memory of a process for values or byte patterns
@@ -106,6 +106,36 @@ pub enum MemoryCommand {
         #[arg(long, default_value = "256", value_parser = parse_size)]
         length: u64,
     },
+    /// Change a value in memory
+    ///
+    /// A wrong change can crash the process or damage its data. Only memory
+    /// that the process itself may write can be changed.
+    Write(WriteArguments),
+}
+
+#[derive(Debug, Args)]
+pub struct WriteArguments {
+    /// Id of the process
+    #[arg(value_parser = parse_pid)]
+    pub pid: ProcessId,
+    /// Decimal, or hexadecimal with 0x
+    #[arg(value_parser = parse_address)]
+    pub address: MemoryAddress,
+    /// New value; for bytes hexadecimal digits such as "48 8B 05"
+    #[arg(allow_hyphen_values = true)]
+    pub value: String,
+    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64 or bytes
+    #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
+    pub data_type: MemoryDataType,
+    /// Change it only if it holds this value now
+    #[arg(long, value_name = "VALUE", allow_hyphen_values = true)]
+    pub expect: Option<String>,
+    /// Also change shared memory, which other processes or a file may see
+    #[arg(long)]
+    pub allow_shared: bool,
+    /// Do not ask for confirmation
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Args)]
