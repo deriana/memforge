@@ -21,11 +21,11 @@ not run yet.
 
 ## What each backend uses
 
-| | Processes | Regions | Reading |
-|---|---|---|---|
-| Windows | Tool Help snapshot | `VirtualQueryEx` | `ReadProcessMemory` |
-| Linux, Android | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` |
-| macOS | `libproc` | `mach_vm_region` | `mach_vm_read_overwrite` |
+| | Processes | Regions | Reading | Writing |
+|---|---|---|---|---|
+| Windows | Tool Help snapshot | `VirtualQueryEx` | `ReadProcessMemory` | `WriteProcessMemory` |
+| Linux, Android | `/proc` | `/proc/<pid>/maps` | `process_vm_readv` | `process_vm_writev` |
+| macOS | `libproc` | `mach_vm_region` | `mach_vm_read_overwrite` | `mach_vm_write` |
 
 To see what the backend reports on your machine:
 
@@ -37,10 +37,12 @@ cargo run -p memforge-platform --example inspect -- <PID>  # regions of one proc
 ## Windows
 
 - Attaching asks for the right to query, read and wait for the process, and
-  nothing else. Processes of other users usually require an elevated MemForge,
+  nothing else. The rights to write are only requested for a change. Processes of other users usually require an elevated MemForge,
   and protected processes refuse access even then.
 - `ReadProcessMemory` fails for a whole range if one page is inaccessible. The
   backend then reads page by page up to that point.
+- `WriteProcessMemory` would make read-only pages writable by itself. The backend
+  only passes it memory that is writable already.
 - A 32-bit process also contains 64-bit system code above 4 GiB. Those regions
   are listed, although the program's own pointers cannot reach them.
 - Whether an image region is shared is reported as unknown, because one image

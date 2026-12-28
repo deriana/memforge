@@ -24,4 +24,7 @@ Planned as version 0.1.0.
   snapshots, JSON output, exit codes and cancellation with Ctrl+C.
 - A terminal interface, `memforge tui`, with the same functions and keyboard
   control.
+- `memforge-memory`: typed values and bytes in the memory of a process can be
+  changed, with `memforge memory write` or from the scan results of the terminal
+  interface. Read-only and shared memory is protected.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

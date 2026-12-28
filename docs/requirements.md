@@ -1,0 +1,82 @@
+# Requirement tracking
+
+Compares the code with the [PRD](PRD.md), version 2.0. Statuses:
+
+- **Verified**: has code, and tests passed on Windows x86_64 and Linux x86_64.
+- **Implemented**: has code, but was not tested as far as the note says.
+- **In progress**: a part is missing.
+- **Pending**: there is no code yet.
+
+macOS has never been run, so nothing is verified there. See
+[platform support](platform-support.md).
+
+## Process management (3.1)
+
+| Requirement | Status |
+|---|---|
+| List, filter and describe processes | Verified |
+| Attach, detach, notice an exit, handle pid reuse | Verified |
+| Show capabilities and access | Verified |
+
+## Memory regions (3.2)
+
+| Requirement | Status |
+|---|---|
+| Address, size, protection, state, type, sharing, backing file | Verified |
+| Original or allocation protection | Pending |
+| Filters for readable, writable, executable, private and module regions | Verified |
+| Filters for an exact protection, such as read-only | Pending |
+
+## Scanner (3.3, 3.4)
+
+| Requirement | Status |
+|---|---|
+| Integers, floats and byte arrays | Verified |
+| Pointer-sized integers | Pending |
+| Equal, greater, less, between, unknown, increased, decreased, changed, unchanged | Verified |
+| Increased by, decreased by | Pending |
+| First scan, next scan, clear | Verified |
+| Save and load results | Pending |
+| Tolerance for floats | In progress, `between` can be used instead |
+| Alignment, chunks, parallel, progress, cancellation, bounded memory | Verified |
+| Byte patterns with wildcards, several at once, across chunks | Verified |
+
+## Memory writing (3.5)
+
+| Requirement | Status |
+|---|---|
+| Typed values and raw bytes | Verified |
+| Pointer-sized values | Pending |
+| Check process identity, range and protection | Verified |
+| Never change the protection silently | Verified |
+| Report failed and partial writes, read the result back | Verified |
+| Editor in the CLI | Verified |
+| Editor in the TUI | In progress: scan results can be changed, there is no editor screen yet |
+
+## Not started
+
+| Requirement | Status |
+|---|---|
+| Value freezing (3.6) | Pending |
+| Protection management (3.7) | In progress: inspection only |
+| Pointer scanner (3.8) | Pending |
+| Monitor for selected addresses (3.10) | Pending |
+
+## Snapshots (3.9)
+
+| Requirement | Status |
+|---|---|
+| Create, save, load, compare, export, verify | Verified |
+| Compare memory mappings | Verified |
+| Pointer candidates | Pending, needs the pointer scanner |
+
+## Platforms (2, 5)
+
+| Requirement | Status |
+|---|---|
+| Windows x86_64 | Verified |
+| Linux x86_64 | Verified |
+| Windows ARM64, Linux ARM64 | Implemented, not run |
+| macOS | Implemented, not run |
+| BSD | Pending, see [ADR 0004](adr/0004-no-bsd-backend-yet.md) |
+| CI on all platforms | Implemented, not run |

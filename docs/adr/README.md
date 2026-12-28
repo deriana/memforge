@@ -14,5 +14,8 @@ the old one is marked as superseded.
 | [0006: Snapshot format](0006-snapshot-format.md) | Accepted |
 | [0007: Application services in a crate of their own](0007-application-services.md) | Accepted |
 | [0008: One background operation at a time in the terminal interface](0008-terminal-interface.md) | Accepted |
+| [0009: Writing memory needs its own access and never changes protection](0009-writing-memory.md) | Accepted |
 
 Still to be decided: the snapshot file format, in phase 5.
+
+Records 0001 to 0008 refer to [version 1 of the PRD](../PRD-v1.md).

@@ -11,6 +11,7 @@
 | `memforge process watch <PID>` | Reports an exit and changes of the memory layout. With `--follow` it waits for the program to start again |
 | `memforge memory regions <PID>` | Memory regions |
 | `memforge memory read <PID> <ADDRESS>` | Memory as hexadecimal numbers |
+| `memforge memory write <PID> <ADDRESS> <VALUE>` | Change a value in memory |
 | `memforge scan <PID> [CONDITION]` | Search for typed values |
 | `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
 | `memforge snapshot create <PID>` | Save memory to a file |
@@ -53,6 +54,22 @@ for unknown ones: `48 8B ?? 0?`.
 Conditions with `>` or `<` need quotes, because the shell would otherwise treat
 them as redirections.
 
+## Changing a value
+
+```sh
+memforge memory write 1234 0x7ff61a2b3c40 9999 --type i32
+```
+
+The type has to be the one that the value was found with. MemForge shows the
+current value and asks before it changes anything. In a script, `--yes` does
+that. Then `--expect 128` is useful as well: the value is changed only if the
+memory still holds 128, because addresses can be out of date.
+
+- Memory that the process itself cannot write is refused, as is shared memory
+  without `--allow-shared`.
+- If the process replaces the new value right away, MemForge says so.
+- A wrong change can crash the process or damage what it saves.
+
 ## Snapshots
 
 Creating a snapshot has to be confirmed. In a script, `--yes` does that. See the
@@ -71,7 +88,7 @@ With `--json`, every result is one document on a line of its own:
 
 - `schema` rises if a change could break a script. New fields do not raise it.
 - `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
-  `memory`, `scan`, `pattern_scan`, `snapshot`, `snapshot_created`, `comparison`
+  `memory`, `written`, `scan`, `pattern_scan`, `snapshot`, `snapshot_created`, `comparison`
   and `exported`.
 - Addresses, scanned values and start times are strings, because many JSON
   readers cannot hold every 64-bit number.

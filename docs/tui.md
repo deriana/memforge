@@ -32,7 +32,8 @@ While the process is being watched, the list follows its changes.
 **Scanner.** `t` chooses the type and `e` the [condition](cli.md#finding-a-value).
 `Enter` starts the scan. Every further scan narrows the results down until `n`
 begins a new one. The first 1000 results are listed, but all of them are kept.
-If a scan fails or is cancelled, the results of the one before remain.
+If a scan fails or is cancelled, the results of the one before remain. `w`
+changes the value of the selected result, after you have confirmed it.
 
 **Snapshots.** `c` saves the regions that the memory screen shows, after you
 have confirmed it. `Enter` checks whether a file is intact. To compare two

@@ -2,16 +2,27 @@
 
 ## What MemForge will not do
 
-- Write to another process, or inject code into it.
+- Change another process without being asked to, or inject code into it.
+- Change the protection of memory without saying so.
 - Raise its own privileges, or work around an OS protection. If access is
   denied, it says so and explains what the OS requires.
 - Hide from the target or from security software.
 - Install itself to run persistently.
 - Collect or send memory contents on its own.
 
-The backend contract in `memforge-core` has no operation that modifies a
-process. `Capability::MemoryWriting` exists only so that a capability report
-can state that writing is unsupported.
+## Changing memory
+
+- Reading and writing are separate kinds of access. Whatever only reads cannot
+  write, and on Windows it does not even ask for the right to.
+- Every change has to be confirmed. A script does so with `--yes`.
+- Only memory that the process itself may write is changed. Shared memory needs
+  a separate permission.
+- The terminal interface refuses to write if the pid belongs to another process
+  than the one that was scanned.
+- The result is read back, and a failed or partial write is reported.
+
+[ADR 0009](adr/0009-writing-memory.md) explains the reasons and the gaps that
+remain.
 
 ## Untrusted input
 

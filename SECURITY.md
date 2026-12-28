@@ -9,8 +9,8 @@ vulnerability reporting, under *Security → Report a vulnerability* in this
 repository.
 
 Relevant reports include memory unsafety, malformed input from an inspected
-process that crashes or misleads MemForge, and any way to make MemForge modify
-a process or gain access that the operating system would have denied.
+process that crashes or misleads MemForge, and any way to make MemForge change
+a process without being asked to, or gain access that the operating system would have denied.
 
 The [security model](docs/security-model.md) describes what MemForge does and
 does not protect against.
