@@ -34,35 +34,40 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: x86_64-pc-windows-msvc, runner: windows-latest }
-          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
-          # Linked statically, so they run on any distribution.
-          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
-          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
-          - { target: x86_64-apple-darwin, runner: macos-15-intel }
-          - { target: aarch64-apple-darwin, runner: macos-latest }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest, packages: "-p memforge-cli -p memforge-gui" }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm, packages: "-p memforge-cli -p memforge-gui" }
+          # Linked statically, so they run on any distribution. A window needs
+          # libraries of the system, so it is not included.
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest, packages: "-p memforge-cli", exclude: "--exclude memforge-gui" }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, packages: "-p memforge-cli", exclude: "--exclude memforge-gui" }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, packages: "-p memforge-cli -p memforge-gui" }
+          - { target: aarch64-apple-darwin, runner: macos-latest, packages: "-p memforge-cli -p memforge-gui" }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add ${{ matrix.target }}
-      - run: cargo test --workspace --locked --target ${{ matrix.target }}
-      - run: cargo build --release --locked -p memforge-cli --target ${{ matrix.target }}
+      - run: cargo test --workspace ${{ matrix.exclude }} --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked ${{ matrix.packages }} --target ${{ matrix.target }}
       - name: Pack
         env:
           TARGET: ${{ matrix.target }}
+          PACKAGES: ${{ matrix.packages }}
         run: |
           name="memforge-$GITHUB_REF_NAME-$TARGET"
           mkdir dist "$name"
           cp README.md LICENSE CHANGELOG.md "$name"
           python="$(command -v python3 || command -v python)"
-          "$python" scripts/third-party-licenses.py "$TARGET" > "$name/THIRD-PARTY.txt"
+          "$python" scripts/third-party-licenses.py "$TARGET" ${PACKAGES//-p /} > "$name/THIRD-PARTY.txt"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/$TARGET/release/memforge.exe" "$name"
+            cp "target/$TARGET/release/"memforge{,-gui}.exe "$name"
             7z a "dist/$name.zip" "$name"
           else
             cp "target/$TARGET/release/memforge" "$name"
+            if [ "$RUNNER_OS" = macOS ]; then
+              cp "target/$TARGET/release/memforge-gui" "$name"
+            fi
             tar -czf "dist/$name.tar.gz" "$name"
           fi
       - uses: actions/upload-artifact@v4

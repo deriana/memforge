@@ -1,6 +1,6 @@
-"""Prints the licenses of everything that is compiled into the program.
+"""Prints the licenses of everything that is compiled into the programs.
 
-    python scripts/third-party-licenses.py TARGET
+    python scripts/third-party-licenses.py TARGET PACKAGE...
 
 The release workflow puts the result next to the program, because most of these
 licenses require that. It reads what cargo has downloaded and needs no network.
@@ -15,11 +15,11 @@ import sys
 NAMES = ("license", "licence", "copying", "notice", "unlicense", "copyright")
 
 
-def compiled(metadata):
-    """Ids of the packages that end up in the program."""
+def compiled(metadata, programs):
+    """Ids of the packages that end up in the programs."""
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     names = {package["id"]: package["name"] for package in metadata["packages"]}
-    todo = [identity for identity, name in names.items() if name == "memforge-cli"]
+    todo = [identity for identity, name in names.items() if name in programs]
     seen = set()
     while todo:
         identity = todo.pop()
@@ -40,6 +40,8 @@ def texts(package):
         for path in sorted(folder.iterdir())
         if path.is_file() and path.name.lower().startswith(NAMES)
     ]
+    # Fonts have licenses of their own.
+    files += sorted(folder.glob("fonts/*.txt"))
     return [path.read_text(encoding="utf-8", errors="replace").strip() for path in files]
 
 
@@ -48,7 +50,7 @@ def main():
     command = ["cargo", "metadata", "--format-version", "1", "--locked"]
     command += ["--filter-platform", sys.argv[1]]
     metadata = json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout)
-    ids = compiled(metadata)
+    ids = compiled(metadata, sys.argv[2:])
     packages = [
         package
         for package in metadata["packages"]
