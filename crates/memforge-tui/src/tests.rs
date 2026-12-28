@@ -157,6 +157,38 @@ fn a_value_is_found_over_several_scans() {
 }
 
 #[test]
+fn a_result_is_changed_after_confirmation() {
+    let mut session = Session::start();
+    session.enter("\n");
+    session.enter("3w");
+    assert!(session.app.field.is_none(), "there is nothing to change");
+    session.memory.write(0x1010, &128i32.to_ne_bytes());
+    session.enter("e128\nw9999\n");
+    session.shows(&["Change memory", "from 128 to 9999"]);
+    let value = |session: &Session| {
+        let mut bytes = [0; 4];
+        let address = memforge_core::MemoryAddress::new(0x1010);
+        memforge_core::ProcessMemory::read(&*session.memory, address, &mut bytes).unwrap();
+        i32::from_ne_bytes(bytes)
+    };
+    session.enter("n");
+    session.shows(&["nothing was changed"]);
+    assert_eq!(value(&session), 128);
+    session.enter("w9999\ny");
+    session.shows(&["changed 0x000000001010 to 9999", "9999 "]);
+    assert_eq!(value(&session), 9999);
+    session.enter("wabc\n");
+    session.shows(&["Error: invalid input"]);
+
+    // Another process took over the pid.
+    session.platform.stop(7);
+    let other = FakeProcess::with_start_time(2).map(0x1000, vec![0; 0x1000]);
+    session.platform.start(7, 2, Some(Arc::new(other)));
+    session.enter("w5\ny");
+    session.shows(&["Error: the results belong to"]);
+}
+
+#[test]
 fn a_scan_can_be_cancelled_while_the_interface_responds() {
     // Takes seconds, or at least half a second with 64 processors.
     let memory = (1..=1600).fold(FakeProcess::new(), |memory, index| {

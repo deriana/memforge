@@ -12,7 +12,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Gauge, Paragraph, Row, Table, Tabs, Wrap};
 
-use crate::app::{App, Field, HexView, Screen};
+use crate::app::{App, Field, HexView, Pending, Screen};
 use crate::list::Selection;
 
 /// Below this width, columns that matter less are left out.
@@ -51,7 +51,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if app.help {
         popup(frame, "Help", HELP);
     }
-    if let Some(pending) = &app.pending {
+    if let Some(Pending::Write(write)) = &app.pending {
+        let text = format!(
+            "This changes the {} at {}\nfrom {} to {}\n\n\
+             A wrong change can crash the process or damage its data.\n\n\
+             Press y to continue or any other key to cancel.",
+            write.new.data_type(),
+            write.address,
+            write.old,
+            write.new
+        );
+        popup(frame, "Change memory", &text);
+    }
+    if let Some(Pending::Snapshot(pending)) = &app.pending {
         let text = format!(
             "This copies {} of the regions on the memory screen to\n{}\n\n\
              The file can contain passwords and other secrets, and it is not \
@@ -72,14 +84,14 @@ q, Ctrl+C     quit
 
 Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter show bytes, toggle filters with r w x p m
-Scanner       t type, e condition, s scan, n new scan, Enter show bytes
+Scanner       t type, e condition, s scan, n new, w change value, Enter bytes
 Snapshots     c create, Enter verify, b set as base, d compare with base
 
 Conditions    100   > 5   <= 5   1..10   unknown
               increased   decreased   changed   unchanged
 Bytes         48 8B ?? 0?
 
-MemForge only reads. Press any key to close this help.";
+Press any key to close this help.";
 
 fn dim() -> Style {
     Style::new().add_modifier(Modifier::DIM)
@@ -117,7 +129,9 @@ fn key_hints(app: &App) -> &'static str {
         Screen::Processes => "Enter attach  x detach  / filter  s sort  r refresh  ? help  q quit",
         Screen::Memory if app.memory.hex.is_some() => "Up Down PgUp PgDn move  Esc back  ? help",
         Screen::Memory => "Enter bytes  / filter  r w x p m toggle filters  ? help  q quit",
-        Screen::Scanner => "e condition  t type  s scan  n new  Enter bytes  ? help  q quit",
+        Screen::Scanner => {
+            "e condition  t type  s scan  n new  w change  Enter bytes  ? help  q quit"
+        }
         Screen::Snapshots if app.snapshots.comparison.is_some() => "Up Down move  Esc back  ? help",
         Screen::Snapshots => "c create  Enter verify  b base  d compare  r refresh  ? help  q quit",
         Screen::Capabilities => "? help  q quit",
@@ -391,7 +405,11 @@ fn scanner(frame: &mut Frame, area: Rect, app: &mut App) {
     let lines = vec![
         Line::from(format!("Type:      {}", scanner.data_type)),
         Line::from(format!("Condition: {condition}")),
-        Line::from(format!("Status:    {state}")),
+        Line::from(if app.field == Some(Field::NewValue) {
+            format!("New value: {}", input(&scanner.new_value, true))
+        } else {
+            format!("Status:    {state}")
+        }),
     ];
     let title = if scanner.session.is_some() {
         "Next scan"

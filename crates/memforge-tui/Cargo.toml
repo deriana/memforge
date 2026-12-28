@@ -1,6 +1,6 @@
 [package]
 name = "memforge-tui"
-description = "Terminal interface of MemForge, a read-only process memory inspector"
+description = "Terminal interface of MemForge, a process memory scanner and editor"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 memforge-app.workspace = true
 memforge-core.workspace = true
+memforge-memory.workspace = true
 memforge-scanner.workspace = true
 memforge-snapshot.workspace = true
 ratatui.workspace = true

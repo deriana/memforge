@@ -828,6 +828,7 @@ version = "0.1.0"
 dependencies = [
  "memforge-app",
  "memforge-core",
+ "memforge-memory",
  "memforge-scanner",
  "memforge-snapshot",
  "ratatui",

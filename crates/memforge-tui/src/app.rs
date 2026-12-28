@@ -13,8 +13,9 @@ use memforge_app::{
 use memforge_core::{
     CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion, Platform,
     PlatformCapabilities, ProcessFilter, ProcessId, ProcessInfo, ProcessMemory, RegionFilter,
-    Result,
+    Result, Value,
 };
+use memforge_memory::{Verification, WriteOptions};
 use memforge_scanner::{
     Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanResult, ScanSession,
 };
@@ -77,6 +78,8 @@ pub enum Field {
     ProcessFilter,
     RegionFilter,
     Condition,
+    /// What the selected result is to be changed to.
+    NewValue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -174,6 +177,7 @@ impl Memory {
 pub struct Scanner {
     pub data_type: MemoryDataType,
     pub condition: String,
+    pub new_value: String,
     pub session: Option<Box<ScanSession>>,
     pub results: Vec<ScanResult>,
     pub selection: Selection,
@@ -220,7 +224,19 @@ impl Settings {
     }
 }
 
-/// A snapshot that waits for the user to agree.
+/// What waits for the user to agree.
+pub enum Pending {
+    Snapshot(PendingSnapshot),
+    Write(PendingWrite),
+}
+
+pub struct PendingWrite {
+    pub address: MemoryAddress,
+    /// As of the latest scan.
+    pub old: Value,
+    pub new: Value,
+}
+
 pub struct PendingSnapshot {
     regions: Vec<MemoryRegion>,
     pub path: PathBuf,
@@ -235,7 +251,7 @@ pub struct App {
     pub screen: Screen,
     pub field: Option<Field>,
     pub help: bool,
-    pub pending: Option<PendingSnapshot>,
+    pub pending: Option<Pending>,
     pub status: Option<Status>,
     pub task: Option<Task>,
     pub target: Option<Target>,
@@ -273,6 +289,7 @@ impl App {
             scanner: Scanner {
                 data_type: MemoryDataType::I32,
                 condition: String::new(),
+                new_value: String::new(),
                 session: None,
                 results: Vec::new(),
                 selection: Selection::default(),
@@ -449,6 +466,7 @@ impl App {
             Field::ProcessFilter => &mut self.processes.filter,
             Field::RegionFilter => &mut self.memory.text,
             Field::Condition => &mut self.scanner.condition,
+            Field::NewValue => &mut self.scanner.new_value,
         };
         match key {
             KeyCode::Char(character) => text.push(character),
@@ -457,8 +475,10 @@ impl App {
             }
             KeyCode::Enter => {
                 self.field = None;
-                if field == Field::Condition {
-                    self.scan();
+                match field {
+                    Field::Condition => self.scan(),
+                    Field::NewValue => self.propose_write(),
+                    Field::ProcessFilter | Field::RegionFilter => {}
                 }
             }
             KeyCode::Esc => {
@@ -472,7 +492,7 @@ impl App {
         match field {
             Field::ProcessFilter => self.processes.update(),
             Field::RegionFilter => self.memory.update(),
-            Field::Condition => {}
+            Field::Condition | Field::NewValue => {}
         }
     }
 
@@ -688,6 +708,10 @@ impl App {
         match key {
             KeyCode::Char('e' | '/') => self.field = Some(Field::Condition),
             KeyCode::Char('s') => self.scan(),
+            KeyCode::Char('w') if !scanner.results.is_empty() => {
+                scanner.new_value.clear();
+                self.field = Some(Field::NewValue);
+            }
             KeyCode::Char('t') if scanner.session.is_some() => {
                 self.error("the type is fixed until a new scan is begun with n");
             }
@@ -768,6 +792,58 @@ impl App {
         });
     }
 
+    /// Asks before changing the selected result.
+    fn propose_write(&mut self) {
+        let scanner = &self.scanner;
+        let Some(result) = scanner.results.get(scanner.selection.index) else {
+            return;
+        };
+        let (address, old) = (result.address, result.value.clone());
+        let new = Value::parse(scanner.data_type, &scanner.new_value);
+        if let Some(new) = self.check(new) {
+            self.pending = Some(Pending::Write(PendingWrite { address, old, new }));
+        }
+    }
+
+    fn change(&mut self, write: PendingWrite) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let identity = memory.process().identity();
+        let platform = self.platform.clone();
+        let PendingWrite { address, new, .. } = write;
+        let bytes = new.to_bytes();
+        let work = move |_: &mut memforge_core::Control| {
+            // The attached process stays open without the right to write.
+            let memory = memforge_memory::open(platform.as_ref(), &identity)?;
+            memforge_memory::write(memory.as_ref(), address, &bytes, &WriteOptions::default())
+        };
+        self.start("changing memory", work, move |app, result| {
+            let Some(report) = app.check(result) else {
+                return;
+            };
+            let current = match report.verification {
+                Verification::Confirmed => {
+                    app.inform(format!("changed {address} to {new}"));
+                    Some(new)
+                }
+                Verification::Different(bytes) => {
+                    app.error("the process replaced the new value right away");
+                    Value::decode(new.data_type(), &bytes)
+                }
+                Verification::Unreadable => {
+                    app.error("changed, but the result could not be read back");
+                    None
+                }
+            };
+            let results = &mut app.scanner.results;
+            let shown = results.iter_mut().find(|result| result.address == address);
+            if let (Some(shown), Some(current)) = (shown, current) {
+                shown.value = current;
+            }
+        });
+    }
+
     // Snapshots
 
     fn refresh_snapshots(&mut self) {
@@ -821,22 +897,32 @@ impl App {
             memory.process().pid,
             now.map_or(0, |elapsed| elapsed.as_secs()),
         );
-        self.pending = Some(PendingSnapshot {
+        self.pending = Some(Pending::Snapshot(PendingSnapshot {
             regions,
             path: self.folder.join(name),
             size,
-        });
+        }));
     }
 
-    /// Creates the proposed snapshot only after a clear yes.
+    /// Does what was proposed only after a clear yes.
     fn answer(&mut self, key: KeyCode) {
         let Some(pending) = self.pending.take() else {
             return;
         };
         if !matches!(key, KeyCode::Char('y' | 'Y')) {
-            self.inform("no snapshot was created");
+            self.inform(match pending {
+                Pending::Snapshot(_) => "no snapshot was created",
+                Pending::Write(_) => "nothing was changed",
+            });
             return;
         }
+        match pending {
+            Pending::Snapshot(snapshot) => self.capture(snapshot),
+            Pending::Write(write) => self.change(write),
+        }
+    }
+
+    fn capture(&mut self, pending: PendingSnapshot) {
         let Some(memory) = self.attached() else {
             return;
         };
