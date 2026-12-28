@@ -199,8 +199,8 @@ fn memory_is_edited_without_a_scan() {
     session.shows(&["1 of 1 paths lead to 0x000000050108"]);
     session.enter("6");
     session.waits_for(&["1 watched values"]);
-    session.enter("agame+0x10,0x8 u8\n");
-    session.waits_for(&["2 watched values", "u8"]);
+    session.enter("agame+0x10,0x8 ptr\n");
+    session.waits_for(&["2 watched values", "u64"]);
     session.enter("1x2");
     session.shows(&["0 regions"]);
 }
@@ -233,6 +233,48 @@ fn a_value_is_found_over_several_scans() {
     session.shows(&["the type is fixed"]);
     session.enter("nt");
     session.shows(&["First scan", "Type:      u32"]);
+}
+
+#[test]
+fn results_are_saved_and_loaded() {
+    let mut session = Session::start();
+    session.enter("3l");
+    session.shows(&["Error: no process is attached"]);
+    session.enter("1\n3l");
+    session.shows(&["Error:", "fake.results.txt"]);
+    session.enter("S");
+    assert!(
+        session.app.status.as_ref().unwrap().is_error,
+        "nothing to save"
+    );
+    session.memory.write(0x1010, &100i32.to_ne_bytes());
+    session.enter("te101 +- 1\nS");
+    session.shows(&["saved to", "scan 1: 1 found"]);
+    session.enter("S");
+    session.shows(&["Save the results", "exists already"]);
+    session.enter("n");
+    session.shows(&["the list was not saved"]);
+    session.enter("Sy");
+    session.shows(&["saved to"]);
+
+    session.enter("ntl");
+    session.shows(&[
+        "loaded",
+        "Type:      u32",
+        "scan 1: 1 found",
+        "0x000000001010",
+    ]);
+    session.memory.write(0x1010, &95i32.to_ne_bytes());
+    session.app.scanner.condition.clear();
+    session.enter("edecreased by 5\n");
+    session.shows(&["scan 2: 1 found", "95"]);
+
+    // The program was started again, so its addresses are different.
+    session.platform.stop(7);
+    let other = FakeProcess::with_start_time(2).map(0x1000, vec![0; 0x1000]);
+    session.platform.start(7, 2, Some(Arc::new(other)));
+    session.enter("1r\n3l");
+    session.shows(&["Error:", "no scan yet"]);
 }
 
 #[test]
@@ -576,6 +618,10 @@ fn every_screen_fits_every_size() {
     session.enter("9 ");
     session.shows(&["Scan only writable memory", "off", "4.0 KiB"]);
     session.press(KeyCode::End);
+    session.shows(&["50 million"]);
+    session.enter(" ");
+    session.shows(&["100 million"]);
+    session.press(KeyCode::Up);
     session.press(KeyCode::Up);
     session.enter(" ");
     session.shows(&["8.0 KiB"]);

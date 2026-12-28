@@ -10,12 +10,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use memforge_app::{
     SnapshotFile, WatchEvent, Watcher, default_snapshot_name, format_size, list_snapshots,
-    load_paths, parse_location, paths_file_name, save_paths, save_snapshot, selected_bytes,
+    load_paths, load_results, parse_location, paths_file_name, results_file_name, save_paths,
+    save_results, save_snapshot, selected_bytes,
 };
 use memforge_core::{
     CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion, Platform,
     PlatformCapabilities, ProcessFilter, ProcessId, ProcessInfo, ProcessMemory, RegionFilter,
-    Result, Value,
+    Result, TypeName, Value,
 };
 use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeId, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
@@ -43,6 +44,7 @@ const SHOWN_RESULTS: usize = 1000;
 /// Choices for the limits of the pointer scan. The command line takes any number.
 const POINTER_DEPTHS: [usize; 7] = [1, 2, 3, 4, 5, 6, 7];
 const POINTER_OFFSETS: [u64; 7] = [256, 512, 1024, 2048, 4096, 8192, 16384];
+const POINTER_LIMITS: [usize; 4] = [50_000_000, 100_000_000, 200_000_000, 400_000_000];
 
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -294,11 +296,13 @@ pub struct Settings {
     pub pointer_depth: usize,
     pub pointer_offset: u64,
     pub pointers_everywhere: bool,
+    /// Most pointers to remember while looking for paths.
+    pub pointer_limit: usize,
     pub selection: Selection,
 }
 
 impl Settings {
-    pub fn entries(&self) -> [(&'static str, String); 7] {
+    pub fn entries(&self) -> [(&'static str, String); 8] {
         let switch = |on| if on { "on" } else { "off" }.to_owned();
         [
             ("Scan only writable memory", switch(self.writable_only)),
@@ -310,6 +314,10 @@ impl Settings {
             (
                 "Find pointers in all memory",
                 switch(self.pointers_everywhere),
+            ),
+            (
+                "Most pointers in memory",
+                format!("{} million", self.pointer_limit / 1_000_000),
             ),
         ]
     }
@@ -323,7 +331,8 @@ impl Settings {
             3 => &mut self.color,
             4 => return neighbour(&mut self.pointer_depth, &POINTER_DEPTHS, back),
             5 => return neighbour(&mut self.pointer_offset, &POINTER_OFFSETS, back),
-            _ => &mut self.pointers_everywhere,
+            6 => &mut self.pointers_everywhere,
+            _ => return neighbour(&mut self.pointer_limit, &POINTER_LIMITS, back),
         };
         *setting = !*setting;
     }
@@ -344,6 +353,8 @@ pub enum Pending {
     Protect(Plan),
     /// Replace a list of pointer paths.
     Replace(PathBuf),
+    /// Replace the results of a scan.
+    ReplaceResults(PathBuf),
 }
 
 pub struct PendingWrite {
@@ -432,6 +443,7 @@ impl App {
                 pointer_depth: PointerScanOptions::default().max_depth,
                 pointer_offset: PointerScanOptions::default().max_offset,
                 pointers_everywhere: false,
+                pointer_limit: PointerScanOptions::default().max_pointers,
                 selection: Selection::default(),
             },
         }
@@ -957,6 +969,8 @@ impl App {
         match key {
             KeyCode::Char('e' | '/') => self.field = Some(Field::Condition),
             KeyCode::Char('s') => self.scan(),
+            KeyCode::Char('S') if scanner.session.is_some() => self.save_results(false),
+            KeyCode::Char('l') => self.load_results(),
             KeyCode::Char('w') if !scanner.results.is_empty() => {
                 scanner.new_value.clear();
                 self.field = Some(Field::NewValue);
@@ -1056,6 +1070,60 @@ impl App {
             app.scanner.results = shown;
             app.scanner.selection = Selection::default();
             app.check(result);
+        });
+    }
+
+    /// The results of the attached program.
+    fn results_file(&mut self) -> Option<PathBuf> {
+        let memory = self.attached()?;
+        Some(self.folder.join(results_file_name(&memory.process().name)))
+    }
+
+    fn save_results(&mut self, overwrite: bool) {
+        let Some(file) = self.results_file() else {
+            return;
+        };
+        if self.is_busy() {
+            return;
+        }
+        if !overwrite && file.exists() {
+            self.pending = Some(Pending::ReplaceResults(file));
+            return;
+        }
+        let Some(session) = self.scanner.session.take() else {
+            return;
+        };
+        let work = move |_: &mut memforge_core::Control| {
+            let result = save_results(&file, &session, overwrite).map(|()| file);
+            (session, result)
+        };
+        self.start("saving", work, |app, (session, result)| {
+            app.scanner.session = Some(session);
+            if let Some(file) = app.check(result) {
+                app.inform(format!("saved to {}", file.display()));
+            }
+        });
+    }
+
+    /// Goes on with saved results, if they are from this run of the program.
+    fn load_results(&mut self) {
+        let (Some(file), Some(memory)) = (self.results_file(), self.attached()) else {
+            return;
+        };
+        let work = move |_: &mut memforge_core::Control| {
+            let session = load_results(&file)?;
+            session.check_process(memory.as_ref())?;
+            let shown: Vec<ScanResult> = session.results().take(SHOWN_RESULTS).collect();
+            Ok((Box::new(session), shown))
+        };
+        self.start("loading", work, |app, result: Result<_>| {
+            if let Some((session, shown)) = app.check(result) {
+                app.scanner.data_type = session.data_type();
+                app.scanner.session = Some(session);
+                app.scanner.results = shown;
+                app.scanner.selection = Selection::default();
+                app.inform("loaded; the next scan shows the current values");
+            }
         });
     }
 
@@ -1221,6 +1289,7 @@ impl App {
         let options = PointerScanOptions {
             max_depth: self.settings.pointer_depth,
             max_offset: self.settings.pointer_offset,
+            max_pointers: self.settings.pointer_limit,
             ..PointerScanOptions::default()
         };
         let writable = !self.settings.pointers_everywhere;
@@ -1396,7 +1465,10 @@ impl App {
     /// Adds the place that was typed.
     fn watch_place(&mut self) {
         let parsed = parse_watch(&self.monitor.input, self.scanner.data_type);
-        if let Some((location, data_type)) = self.check(parsed) {
+        let (Some((location, name)), Some(memory)) = (self.check(parsed), self.attached()) else {
+            return;
+        };
+        if let Some(data_type) = self.check(name.resolve(memory.process())) {
             let len = data_type.width().unwrap_or(WATCHED_BYTES);
             self.at_place(location, move |app, address| {
                 app.watch(address, data_type, len);
@@ -1530,7 +1602,7 @@ impl App {
         if !matches!(key, KeyCode::Char('y' | 'Y')) {
             self.inform(match pending {
                 Pending::Snapshot(_) => "no snapshot was created",
-                Pending::Replace(_) => "the list was not saved",
+                Pending::Replace(_) | Pending::ReplaceResults(_) => "the list was not saved",
                 _ => "nothing was changed",
             });
             return;
@@ -1541,6 +1613,7 @@ impl App {
             Pending::Freeze(write) => self.freeze_result(write),
             Pending::Protect(plan) => self.protect(plan),
             Pending::Replace(_) => self.save_paths(true),
+            Pending::ReplaceResults(_) => self.save_results(true),
             Pending::Refreeze(id, write) => {
                 let set = self.freeze.engine.set_value(id, write.new);
                 self.check(set);
@@ -1626,13 +1699,13 @@ impl App {
 
 /// Parses an address or a pointer path, with a type behind it if it is not
 /// `default`.
-fn parse_watch(text: &str, default: MemoryDataType) -> Result<(PointerPath, MemoryDataType)> {
+fn parse_watch(text: &str, default: MemoryDataType) -> Result<(PointerPath, TypeName)> {
     let text = text.trim();
     // The names of modules can contain spaces, too.
     let is_type = |word: &str| !word.contains(['+', ',']) && word.parse::<MemoryAddress>().is_err();
     match text.rsplit_once(char::is_whitespace) {
         Some((place, word)) if is_type(word) => Ok((parse_location(place)?, word.parse()?)),
-        _ => Ok((parse_location(text)?, default)),
+        _ => Ok((parse_location(text)?, TypeName::Fixed(default))),
     }
 }
 

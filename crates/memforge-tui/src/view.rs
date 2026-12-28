@@ -97,12 +97,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             );
             popup(frame, "Change the protection", &text);
         }
-        Some(Pending::Replace(path)) => {
+        Some(pending @ (Pending::Replace(path) | Pending::ReplaceResults(path))) => {
             let text = format!(
                 "{}\nexists already.\n\nPress y to replace it or any other key to cancel.",
                 printable(&path.to_string_lossy())
             );
-            popup(frame, "Save the pointer paths", &text);
+            let title = match pending {
+                Pending::Replace(_) => "Save the pointer paths",
+                _ => "Save the results",
+            };
+            popup(frame, title, &text);
         }
         Some(Pending::Snapshot(_)) | None => {}
     }
@@ -142,15 +146,15 @@ Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter edit, g go to an address or a pointer path,
               r w x p m o filter, c change the protection, u restore it
 Editor        Arrows, t type, w change, f freeze, m monitor, p pointers
-Scanner       t type, e condition, s scan, n new, Enter bytes,
-              w change, f freeze or m monitor it, p find pointers to it
+Scanner       t type, e condition, s scan, n new, S save, l load,
+              Enter bytes, w change, f freeze, m monitor, p find pointers
 Freeze        Space on or off, a all, e change value, i interval, d remove
 Pointers      r follow, k keep this target, s save, l load, Enter bytes
 Monitor       a add an address, n name, g group, i interval, d remove
 Snapshots     c create, Enter verify, b set as base, d compare with base
 
-Conditions    100   > 5   <= 5   1..10   unknown
-              increased   decreased   changed   unchanged
+Conditions    100   100 +- 0.5   > 5   <= 5   1..10   unknown
+              increased   decreased   increased by 5   changed   unchanged
 Bytes         48 8B ?? 0?
 
 Press any key to close this help.";
