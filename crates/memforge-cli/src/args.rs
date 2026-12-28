@@ -7,6 +7,7 @@ use memforge_app::{parse_range, parse_size};
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, ProcessId, RegionFilter,
 };
+use memforge_pointer::PointerPath;
 use memforge_scanner::{MemoryDataType, Pattern};
 
 /// Process memory scanner, inspector and editor.
@@ -39,6 +40,9 @@ pub enum Command {
     Memory(MemoryCommand),
     /// Search the memory of a process for values or byte patterns
     Scan(ScanArguments),
+    /// Find paths of pointers that lead to a value, and follow them later
+    #[command(subcommand)]
+    Pointer(PointerCommand),
     /// Save memory to a file and compare such files
     #[command(subcommand)]
     Snapshot(SnapshotCommand),
@@ -236,6 +240,101 @@ pub struct ScanArguments {
     pub filter: RegionArguments,
 }
 
+/// Where pointers are followed.
+#[derive(Debug, Clone)]
+pub enum Source {
+    Process(ProcessId),
+    Snapshot(PathBuf),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PointerCommand {
+    /// Find paths from the modules of a program to an address
+    ///
+    /// The address of a value usually differs each time a program runs, while a
+    /// path to it often stays the same.
+    Scan(PointerScanArguments),
+    /// Follow the paths of a list again
+    ///
+    /// After a restart of the program, the right paths lead to the new address of
+    /// the value. The most common targets are listed. Find out which one is right,
+    /// and use --target to keep only its paths.
+    Check(PointerCheckArguments),
+    /// Show each step of a path
+    Resolve {
+        /// Id of the process, or a snapshot file
+        #[arg(value_name = "PID|SNAPSHOT", value_parser = parse_source)]
+        source: Source,
+        /// Such as game.exe+0x1a40,0x10,0x8
+        #[arg(value_parser = parse_path)]
+        path: PointerPath,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct PointerScanArguments {
+    /// Id of the process, or a snapshot file
+    #[arg(value_name = "PID|SNAPSHOT", value_parser = parse_source)]
+    pub source: Source,
+    /// Where the value is now, decimal or hexadecimal with 0x
+    #[arg(value_parser = parse_address)]
+    pub address: MemoryAddress,
+    /// Most pointers on the way, at most 10
+    #[arg(long, default_value_t = 5, value_name = "N")]
+    pub depth: usize,
+    /// How far behind a pointer the next place may be, at most 16M
+    #[arg(long, default_value = "4K", value_name = "SIZE", value_parser = parse_size)]
+    pub max_offset: u64,
+    /// The same for places before a pointer
+    #[arg(long, default_value = "0", value_name = "SIZE", value_parser = parse_size)]
+    pub max_negative_offset: u64,
+    /// Only paths that begin in a module whose name contains TEXT
+    #[arg(long, value_name = "TEXT")]
+    pub module: Option<String>,
+    /// Also look for pointers in memory that the process cannot write
+    #[arg(long)]
+    pub all_memory: bool,
+    /// Stop after this many paths
+    #[arg(long, default_value_t = 100_000, value_name = "N")]
+    pub max_paths: usize,
+    /// Give up if there are more pointers; each takes up 16 bytes
+    #[arg(long, default_value_t = 50_000_000, value_name = "N")]
+    pub max_pointers: usize,
+    /// Number of paths to print
+    #[arg(long, default_value_t = 100, value_name = "N")]
+    pub limit: usize,
+    /// Save all paths to a file
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Replace the file if it exists
+    #[arg(long, requires = "output")]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct PointerCheckArguments {
+    /// Id of the process, or a snapshot file
+    #[arg(value_name = "PID|SNAPSHOT", value_parser = parse_source)]
+    pub source: Source,
+    /// List that `pointer scan` has saved
+    pub file: PathBuf,
+    /// Keep only paths that lead to this address
+    #[arg(long, value_name = "ADDRESS", value_parser = parse_address)]
+    pub target: Option<MemoryAddress>,
+    /// Also keep paths that lead nowhere, with the reason
+    #[arg(long, conflicts_with = "target")]
+    pub broken: bool,
+    /// Number of paths to print
+    #[arg(long, default_value_t = 100, value_name = "N")]
+    pub limit: usize,
+    /// Save the paths that are left to a file
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Replace the file if it exists
+    #[arg(long, requires = "output")]
+    pub force: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum SnapshotCommand {
     /// Copy memory of a process to a file
@@ -341,6 +440,20 @@ fn parse_pid(text: &str) -> Result<ProcessId, String> {
     text.parse()
         .map(ProcessId::new)
         .map_err(|_| "a pid is a whole number".into())
+}
+
+fn parse_source(text: &str) -> Result<Source, String> {
+    if text.is_empty() {
+        return Err("give a pid or the name of a snapshot file".into());
+    }
+    Ok(text.parse().map_or_else(
+        |_| Source::Snapshot(text.into()),
+        |pid| Source::Process(ProcessId::new(pid)),
+    ))
+}
+
+fn parse_path(text: &str) -> Result<PointerPath, Error> {
+    text.parse()
 }
 
 fn parse_address(text: &str) -> Result<MemoryAddress, Error> {

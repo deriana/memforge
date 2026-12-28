@@ -1,0 +1,68 @@
+//! Lists of pointer paths on disk, and where paths are followed.
+
+use std::io::Read;
+use std::path::Path;
+
+use memforge_core::{Control, Error, Platform, ProcessId, ProcessMemory, Result};
+use memforge_pointer::{Layout, PointerPath, read_paths, write_paths};
+use memforge_snapshot::{SnapshotMemory, open_snapshot, write_private_file};
+
+/// Largest list of paths that is read.
+const MAX_LIST: u64 = 64 << 20;
+
+/// Largest snapshot that is loaded into memory.
+const MAX_SNAPSHOT: u64 = 4 << 30;
+
+/// Opens a running process for following pointers.
+pub fn open_process(
+    platform: &dyn Platform,
+    pid: ProcessId,
+) -> Result<(Box<dyn ProcessMemory>, Layout)> {
+    let memory = platform.attach(pid)?;
+    let layout = Layout::new(memory.as_ref())?;
+    Ok((memory, layout))
+}
+
+/// Loads a snapshot for following pointers.
+pub fn load_snapshot(
+    path: &Path,
+    control: &mut Control,
+) -> Result<(Box<dyn ProcessMemory>, Layout)> {
+    let memory = SnapshotMemory::load(open_snapshot(path)?, MAX_SNAPSHOT, control)?;
+    let layout = Layout::of_part(&memory)?;
+    Ok((Box::new(memory), layout))
+}
+
+/// The name of the list for a program, so that the next run finds it.
+pub fn paths_file_name(process: &str) -> String {
+    let name: String = process
+        .chars()
+        .map(|letter| match letter {
+            letter if letter.is_alphanumeric() || " ._-".contains(letter) => letter,
+            _ => '_',
+        })
+        .collect();
+    format!("{name}.pointers.txt")
+}
+
+pub fn save_paths(path: &Path, paths: &[PointerPath], overwrite: bool) -> Result<()> {
+    write_private_file(path, overwrite, |out| {
+        out.write_all(write_paths(paths).as_bytes())
+            .map_err(|error| Error::os("write the pointer paths", error))
+    })
+}
+
+pub fn load_paths(path: &Path) -> Result<Vec<PointerPath>> {
+    let failed = |error| Error::os(format!("read {}", path.display()), error);
+    let file = std::fs::File::open(path).map_err(failed)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LIST + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() as u64 > MAX_LIST {
+        return Err(Error::InvalidFile("the list of paths is too long".into()));
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| Error::InvalidFile("it is not a list of pointer paths".into()))?;
+    read_paths(&text)
+}

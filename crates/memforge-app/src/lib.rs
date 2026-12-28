@@ -2,10 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+mod pointers;
 mod snapshots;
 mod text;
 mod watch;
 
+pub use pointers::{load_paths, load_snapshot, open_process, paths_file_name, save_paths};
 pub use snapshots::{
     SnapshotFile, default_snapshot_name, list_snapshots, save_snapshot, selected_bytes,
 };

@@ -210,6 +210,51 @@ fn protection_is_changed_after_confirmation() {
 }
 
 #[test]
+fn a_value_is_found_again_through_pointers() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (list, kept) = (file("list.txt"), file("kept.txt"));
+    let first = Fixture::start();
+    let pid = first.pid().to_string();
+    let target = first.buffer.checked_add(0x40).unwrap().to_string();
+    let scan = [
+        "pointer", "scan", &pid, &target, "--depth", "2", "-o", &list,
+    ];
+    let found = document(&scan);
+    assert_eq!(found["truncated"], false);
+    assert!(found["count"].as_u64().unwrap() > 0);
+    assert_eq!(failure(&scan).0, 1, "the file exists");
+
+    let second = Fixture::start();
+    let pid = second.pid().to_string();
+    let target = second.buffer.checked_add(0x40).unwrap().to_string();
+    let checked = document(&["pointer", "check", &pid, &list]);
+    assert!(checked["targets"][0]["count"].as_u64().unwrap() > 0);
+    let checked = document(&[
+        "pointer", "check", &pid, &list, "--target", &target, "-o", &kept,
+    ]);
+    assert_eq!(checked["checked"], found["count"]);
+    let path = checked["paths"][0]["path"].as_str().unwrap();
+    let resolved = document(&["pointer", "resolve", &pid, path]);
+    assert_eq!(resolved["target"], *target);
+    let text = run_with(&["pointer", "resolve", &pid, path], "").stdout;
+    assert!(String::from_utf8(text).unwrap().contains(&target));
+
+    // The same from a snapshot.
+    let snapshot = file("second.mfsnap");
+    document(&["snapshot", "create", &pid, "-o", &snapshot, "--yes"]);
+    let checked = document(&["pointer", "check", &snapshot, &kept, "--target", &target]);
+    assert_eq!(checked["count"], checked["checked"]);
+
+    let missing = document(&["pointer", "resolve", &pid, "none.exe+0x10,0x8"]);
+    assert_eq!(missing["target"], Value::Null);
+    assert_eq!(missing["broken"], "the module is not there");
+    std::fs::write(&list, "nonsense").unwrap();
+    let error = failure(&["pointer", "check", &pid, &list]);
+    assert_eq!(error, (5, "invalid_file".into()));
+}
+
+#[test]
 fn a_scan_is_narrowed_down_from_the_standard_input() {
     let mut fixture = Fixture::start();
     fixture.write(2000, &0x5EC2_E7A9i32.to_ne_bytes());

@@ -2,6 +2,7 @@
 
 mod freeze;
 mod memory;
+mod pointer;
 mod process;
 mod protect;
 mod scan;
@@ -28,6 +29,7 @@ pub fn run(command: Command, output: &mut Output) -> Result<()> {
         Command::Process(command) => process::run(command, platform, output),
         Command::Memory(command) => memory::run(command, platform, output),
         Command::Scan(arguments) => scan::run(arguments, platform, output),
+        Command::Pointer(command) => pointer::run(command, platform, output),
         Command::Snapshot(command) => snapshot::run(command, platform, output),
         Command::Tui { .. } => Ok(()), // handled above
     }

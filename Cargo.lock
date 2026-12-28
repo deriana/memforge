@@ -707,6 +707,7 @@ name = "memforge-app"
 version = "0.1.0"
 dependencies = [
  "memforge-core",
+ "memforge-pointer",
  "memforge-snapshot",
  "tempfile",
 ]
@@ -722,6 +723,7 @@ dependencies = [
  "memforge-freeze",
  "memforge-memory",
  "memforge-platform",
+ "memforge-pointer",
  "memforge-protection",
  "memforge-scanner",
  "memforge-snapshot",
