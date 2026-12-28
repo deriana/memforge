@@ -11,7 +11,7 @@ A crate is created in the phase that first needs it, as decided in
 | `memforge-platform` | Selects the backend for the current OS | 3, done |
 | `memforge-platform-*` | One backend per OS; the only place for FFI | 3, macOS untested |
 | `memforge-scanner` | Typed and pattern scans | 4, done |
-| `memforge-snapshot` | Snapshot format and comparison | 5 |
+| `memforge-snapshot` | Snapshot format and comparison | 5, done |
 | `memforge-cli` | Command-line interface | 6 |
 | `memforge-tui` | Terminal interface | 7 |
 
@@ -54,7 +54,8 @@ the `stat` file of the process open, which stops working when the process exits,
 and checks it after every read.
 
 Code that several backends need, such as reading page by page, is in
-`memforge_core::backend`. It contains no OS calls.
+`memforge_core::backend`. It contains no OS calls. What scanner and snapshot
+share, namely cancellation, progress and reading around holes, is in core too.
 
 ## Scanner
 
@@ -72,6 +73,19 @@ Code that several backends need, such as reading page by page, is in
 
 [ADR 0005](adr/0005-scanner-algorithms.md) holds the measurements behind the
 search algorithm, the chunk size and the way candidates are stored.
+
+## Snapshots
+
+- `capture` writes regions to a file, `SnapshotReader` reads one and `compare`
+  finds the differences between two. All of them work piece by piece, so memory
+  use does not depend on the size of the snapshot.
+- Added, removed and altered mappings are told apart by their start address.
+  They refer to the captured regions, so two snapshots should be taken with the
+  same selection.
+- Files are written under a temporary name and renamed once they are complete.
+
+The [format](snapshot-format.md) is versioned.
+[ADR 0006](adr/0006-snapshot-format.md) explains the choice.
 
 ## Errors
 

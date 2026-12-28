@@ -26,21 +26,27 @@ its paths and the layout of its memory. It may be hostile. For that reason:
   state why it is sound.
 - The backends ask the OS only for the access that reading requires.
 
-Two rules apply to code that is still to be written:
+- A length from a snapshot file is checked before it is used for an allocation,
+  and compressed data can only expand to a fixed size.
+
+One rule applies to code that is still to be written:
 
 - Names and paths must have control characters removed before they are printed,
   so that a process cannot send escape sequences to the terminal.
-- A length from a snapshot file must not be used for an allocation before it
-  has been checked.
 
 ## Snapshots
 
-Snapshots are planned for phase 5. They will contain raw process memory, which
-can include passwords, keys and personal data. Whoever can read the file can
+Snapshots contain raw process memory, which can include passwords, keys and personal data. Whoever can read the file can
 read those secrets.
 
-- The user chooses what is captured, and it is never the whole process silently.
-- Files are created with access for the current user only, where the OS allows.
+- The caller chooses which regions are captured, up to a limit of 1 GiB unless
+  it is raised.
+- On Unix, files are created with access for the current user only. On Windows
+  they inherit the access rights of the folder, so choose a private one.
+- Contents go to a temporary file in the same folder first. If the capture
+  fails or is cancelled, that file is deleted. If MemForge is killed, it stays
+  behind as `.memforge-*.tmp`.
+- The owner of the process is not recorded.
 - An integrity hash detects damage. It does not keep the contents secret, and it
   does not prove who made the file.
-- `.gitignore` excludes snapshot and session files.
+- `.gitignore` excludes snapshot files.

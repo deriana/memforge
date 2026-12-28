@@ -10,8 +10,8 @@ and each one is finished before the next starts.
 | 2 | Core domain | Done |
 | 3 | Native backends | Windows and Linux done, macOS untested |
 | 4 | Scanner engine | Done |
-| 5 | Snapshot engine | **Next**, prototype exists |
-| 6 | CLI | Not started |
+| 5 | Snapshot engine | Done |
+| 6 | CLI | **Next** |
 | 7 | TUI | Not started |
 | 8 | Stabilization and v0.1.0 | Not started |
 
@@ -31,8 +31,8 @@ and each one is finished before the next starts.
   The backends already detect that a process exited or that its pid was reused.
 - **Scan types** (`MemoryDataType`, `ScanQuery`, `ScanResult`, `ScanStatistics`)
   are listed as shared models in section 4.3 of the PRD. They live in
-  `memforge-scanner`, since nothing below it needs them. `SnapshotMetadata`
-  follows in phase 5.
+  `memforge-scanner`, and `SnapshotMetadata` in `memforge-snapshot`, since
+  nothing below them needs these types.
 - **Benchmarks** were only run on one Windows machine. CPU utilisation and
   allocation counts, which section 8.2 of the PRD mentions, were not measured.
 - **The release workflow** is part of phase 8.
@@ -41,13 +41,12 @@ and each one is finished before the next starts.
 
 The branch `wip/scanner-snapshot` holds a scanner, snapshot and export
 prototype with unit tests. It was written before the phase order was set and
-uses older types. It is a source of ideas and test cases for phases 5 and 6 and
-is not meant to be merged. Phase 4 replaced its scanner. Its snapshots lack
-metadata and an integrity hash.
+uses older types. It is a source of ideas and test cases for phase 6 and
+is not meant to be merged. Phases 4 and 5 replaced its scanner and snapshots.
 
-## Next: phase 5
+## Next: phase 6
 
-1. Compare CBOR, MessagePack and a custom binary format, and record the choice.
-2. Snapshots with metadata, an integrity hash and a versioned format.
-3. Comparison of snapshots, including mappings that came and went.
-4. Safe file handling: damaged files, temporary files and access rights.
+1. Application services that the CLI and the TUI share.
+2. Commands for processes, memory, scans and snapshots.
+3. JSON output, exit codes and cancellation with Ctrl+C.
+4. Process monitoring, since the services are the place for it.

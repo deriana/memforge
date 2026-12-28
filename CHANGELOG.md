@@ -16,3 +16,5 @@ the project uses [Semantic Versioning](https://semver.org).
 - `memforge-scanner`: scans for typed values that are narrowed down step by
   step, and search for byte patterns with wildcards. Scans run in parallel,
   report progress and can be cancelled.
+- `memforge-snapshot`: snapshot files with metadata, compression and an integrity
+  hash, and a comparison that reports changed bytes and mappings.

@@ -3,7 +3,7 @@
 
 # MemForge artefacts: these hold raw process memory and must never be committed
 *.mfsnap
-*.mfsess
+.memforge-*.tmp
 
 # Editors and OS
 .idea/

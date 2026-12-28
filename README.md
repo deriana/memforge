@@ -4,8 +4,8 @@ A cross-platform, read-only process memory scanner and inspector written in
 Rust, for debugging and for learning how operating systems manage memory.
 
 > **Status: early development.** The libraries can list processes and their
-> memory regions, and search memory for values and byte patterns, on Windows and
-> Linux. The macOS backend is written but untested. There is no command-line
+> memory regions, search memory for values and byte patterns, and save and compare
+> snapshots, on Windows and Linux. The macOS backend is written but untested. There is no command-line
 > program yet. See the [roadmap](docs/roadmap.md) for what is done and what comes
 > next.
 
@@ -44,6 +44,7 @@ cargo run -p memforge-platform --example inspect -- <PID>  # memory regions
 | `crates/memforge-platform` | Selects the backend for the current OS |
 | `crates/memforge-platform-windows`, `-linux`, `-macos` | The backends |
 | `crates/memforge-scanner` | Typed scans over several stages and byte pattern search |
+| `crates/memforge-snapshot` | Snapshot files and their comparison |
 | `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 
@@ -56,6 +57,7 @@ is described in the [architecture document](docs/architecture.md).
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 - [Platform support](docs/platform-support.md)
 - [Memory model](docs/memory-model.md)
+- [Snapshot format](docs/snapshot-format.md)
 - [Security model](docs/security-model.md)
 - [Roadmap and status](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md)
