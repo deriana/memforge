@@ -10,7 +10,7 @@ use memforge_core::{
 };
 use memforge_snapshot::{
     CaptureOptions, CompareOptions, FORMAT_VERSION, SnapshotComparison, SnapshotInfo,
-    SnapshotReader, capture, compare, extract, write_private_file,
+    SnapshotMemory, SnapshotReader, capture, compare, extract, write_private_file,
 };
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
@@ -73,6 +73,36 @@ fn varied(len: usize) -> Vec<u8> {
     (0..len as u32)
         .map(|index| (index.wrapping_mul(2_654_435_761) >> (index >> 12 & 31)) as u8)
         .collect()
+}
+
+#[test]
+fn a_snapshot_is_read_like_a_process() {
+    let data = varied(0x3_0000);
+    let memory = FakeProcess::new()
+        .map(0x1000, data.clone())
+        .map(0x8_0000, vec![7; 0x1000]);
+    let file = take(&memory);
+    let load = |max_bytes| {
+        let reader = SnapshotReader::new(file.as_slice())?;
+        SnapshotMemory::load(reader, max_bytes, &mut Control::default())
+    };
+    let loaded = load(0x3_1000).unwrap();
+    assert_eq!(loaded.regions().unwrap(), memory.regions().unwrap());
+    assert_eq!(loaded.process().pid, memory.process().pid);
+    let read = |address: u64, len: usize| {
+        let mut buffer = vec![0; len];
+        let count = loaded.read(MemoryAddress::new(address), &mut buffer)?;
+        buffer.truncate(count);
+        Ok::<_, Error>(buffer)
+    };
+    // Across the pieces of the file, and up to the end of the mapping.
+    assert_eq!(read(0x1001, 0x2_0000).unwrap(), data[1..0x2_0001]);
+    assert_eq!(read(0x3_0ffe, 10).unwrap(), data[0x2_fffe..]);
+    assert_eq!(read(0x8_0fff, 2).unwrap(), [7]);
+    for address in [0, 0xfff, 0x3_1000, 0x8_1000] {
+        assert!(matches!(read(address, 1), Err(Error::Unreadable(_))));
+    }
+    assert!(matches!(load(0x3_0fff), Err(Error::LimitExceeded(_))));
 }
 
 #[test]

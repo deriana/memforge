@@ -14,11 +14,13 @@ mod capture;
 mod codec;
 mod compare;
 mod file;
+mod memory;
 mod metadata;
 mod reader;
 
 pub use capture::{CaptureOptions, CaptureSummary, capture};
 pub use compare::{Change, CompareOptions, SnapshotComparison, compare};
 pub use file::{open_snapshot, write_private_file};
+pub use memory::SnapshotMemory;
 pub use metadata::{FORMAT_VERSION, SnapshotMetadata};
 pub use reader::{Chunk, IntegrityHash, SnapshotInfo, SnapshotReader, extract};
