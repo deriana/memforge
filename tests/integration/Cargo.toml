@@ -1,0 +1,20 @@
+[package]
+name = "memforge-integration-tests"
+description = "Tests of the native backend against a process with known memory"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "memforge-fixture"
+path = "src/fixture.rs"
+test = false
+
+[dev-dependencies]
+memforge-core.workspace = true
+memforge-platform.workspace = true
+
+[lints]
+workspace = true
