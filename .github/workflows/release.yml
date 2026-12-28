@@ -1,0 +1,93 @@
+# Builds a draft release for a version tag. A person checks and publishes it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag has to match Cargo.toml
+        run: |
+          version="$(cargo metadata --no-deps --locked --format-version 1 |
+            jq -r '.packages[] | select(.name == "memforge-cli") | .version')"
+          test "$GITHUB_REF_NAME" = "v$version"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    env:
+      # See ci.yml.
+      CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER: sudo
+      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: sudo
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+          # Linked statically, so they run on any distribution.
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-apple-darwin, runner: macos-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p memforge-cli --target ${{ matrix.target }}
+      - name: Pack
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          name="memforge-$GITHUB_REF_NAME-$TARGET"
+          mkdir dist "$name"
+          cp README.md LICENSE CHANGELOG.md "$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/memforge.exe" "$name"
+            7z a "dist/$name.zip" "$name"
+          else
+            cp "target/$TARGET/release/memforge" "$name"
+            tar -czf "dist/$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    name: Create the draft
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Create a draft with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd files
+          sha256sum memforge-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "MemForge $GITHUB_REF_NAME" \
+            --notes "See CHANGELOG.md for the changes and docs/platform-support.md for what was tested." \
+            memforge-* SHA256SUMS
