@@ -61,8 +61,13 @@ impl WindowsProcess {
         // The handle pins the pid, so this entry describes the opened process.
         let entry = process::entry(pid)?.ok_or(Error::ProcessNotFound(pid))?;
         let info = Details::default().complete_from(entry, &handle);
+        let process = Self { handle, info };
+        // Windows can still open and list a process shortly after its end.
+        if process.has_exited() {
+            return Err(Error::ProcessNotFound(pid));
+        }
         tracing::debug!(pid = pid.get(), "attached");
-        Ok(Self { handle, info })
+        Ok(process)
     }
 
     fn has_exited(&self) -> bool {
