@@ -578,6 +578,8 @@ fn ctrl_c_stops_the_program() {
             .spawn()
             .unwrap();
         let mut child = Guard(child);
+        // Otherwise `wait` closes it, and the end of the input also ends the scan.
+        let _input = child.0.stdin.take();
         let mut output = BufReader::new(child.0.stdout.take().unwrap());
         output.read_line(&mut String::new()).unwrap();
         let interrupt = Command::new("kill")
