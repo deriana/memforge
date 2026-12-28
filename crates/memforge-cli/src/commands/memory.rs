@@ -1,10 +1,12 @@
 use memforge_app::{hex_line, read_bytes};
-use memforge_core::{AddressRange, Error, MemoryAddress, Platform, ProcessId, Result, Value};
+use memforge_core::{
+    AddressRange, Error, MemoryAddress, Platform, ProcessId, ProcessMemory, Result, Value,
+};
 use memforge_memory::{Verification, WriteOptions, write};
 use serde_json::json;
 
-use super::{confirm, optional, region_table};
-use crate::args::{MemoryCommand, WriteArguments};
+use super::{confirm, freeze, optional, region_table};
+use crate::args::{MemoryCommand, ValueArguments, WriteArguments};
 use crate::json;
 use crate::output::Output;
 
@@ -27,6 +29,7 @@ pub fn run(command: MemoryCommand, platform: &dyn Platform, output: &mut Output)
             length,
         } => read(pid, address, length, platform, output),
         MemoryCommand::Write(arguments) => change(&arguments, platform, output),
+        MemoryCommand::Freeze(arguments) => freeze::run(&arguments, platform, output),
     }
 }
 
@@ -68,14 +71,29 @@ fn read(
     Ok(())
 }
 
+/// What is stored in the place of `new`, if it can be read.
+pub(super) fn current_value(
+    memory: &(impl ProcessMemory + ?Sized),
+    address: MemoryAddress,
+    new: &Value,
+) -> Result<Option<Value>> {
+    let mut bytes = new.to_bytes();
+    match memory.read(address, &mut bytes) {
+        Ok(count) => Ok(Value::decode(new.data_type(), &bytes[..count])),
+        Err(Error::Unreadable(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Output) -> Result<()> {
-    let WriteArguments {
+    let target = &arguments.target;
+    let ValueArguments {
         pid,
         address,
         data_type,
         ..
-    } = *arguments;
-    let value = Value::parse(data_type, &arguments.value)?;
+    } = *target;
+    let value = Value::parse(data_type, &target.value)?;
     let bytes = value.to_bytes();
     let expected = arguments
         .expect
@@ -83,18 +101,13 @@ fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Outp
         .map(|text| Value::parse(data_type, text))
         .transpose()?;
     let options = WriteOptions {
-        allow_shared: arguments.allow_shared,
+        allow_shared: target.allow_shared,
         expected: expected.as_ref().map(Value::to_bytes),
     };
 
     let memory = platform.attach_writable(pid)?;
-    if !arguments.yes {
-        let mut current = vec![0; bytes.len()];
-        let current = match memory.read(address, &mut current) {
-            Ok(count) => Value::decode(data_type, &current[..count]),
-            Err(Error::Unreadable(_)) => None,
-            Err(error) => return Err(error),
-        };
+    if !target.yes {
+        let current = current_value(memory.as_ref(), address, &value)?;
         confirm(&format!(
             "This changes the {data_type} at {address} in {} from {} to {value}.\n\
              A wrong change can crash the process or damage its data.",

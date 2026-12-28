@@ -15,6 +15,7 @@ clap.workspace = true
 ctrlc.workspace = true
 memforge-app.workspace = true
 memforge-core.workspace = true
+memforge-freeze.workspace = true
 memforge-memory.workspace = true
 memforge-platform.workspace = true
 memforge-scanner.workspace = true

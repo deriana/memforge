@@ -719,6 +719,7 @@ dependencies = [
  "ctrlc",
  "memforge-app",
  "memforge-core",
+ "memforge-freeze",
  "memforge-memory",
  "memforge-platform",
  "memforge-scanner",

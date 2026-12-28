@@ -118,6 +118,43 @@ fn a_value_is_changed_after_confirmation() {
 }
 
 #[test]
+fn a_frozen_value_is_kept_until_the_process_exits() {
+    let mut fixture = Fixture::start();
+    fixture.write(100, &128i32.to_ne_bytes());
+    let pid = fixture.pid().to_string();
+    let address = fixture.buffer.checked_add(100).unwrap().to_string();
+    let freeze = ["memory", "freeze", &pid, &address, "9999"];
+    assert_eq!(failure(&freeze), (2, "invalid_input".into()));
+    let impossible = failure(&["memory", "freeze", &pid, "0x10", "1", "--yes"]);
+    assert_eq!(impossible, (1, "unwritable".into()));
+
+    let child = Command::new(program())
+        .arg("--json")
+        .args(freeze)
+        .args(["--yes", "--interval", "10"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = Guard(child);
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(child.0.stdout.take().unwrap()));
+    let first = lines.next().unwrap().unwrap();
+    assert!(first.contains("holding"), "{first}");
+    for value in [9999i32, 5, -1] {
+        // The process changes it, but not for long.
+        fixture.write(100, &value.to_ne_bytes());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while fixture.contents(100, 4) != 9999i32.to_ne_bytes() {
+            assert!(std::time::Instant::now() < deadline);
+        }
+    }
+    fixture.stop();
+    let last = lines.map(Result::unwrap).last().unwrap();
+    assert!(last.contains("exited"), "{last}");
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
 fn a_scan_is_narrowed_down_from_the_standard_input() {
     let mut fixture = Fixture::start();
     fixture.write(2000, &0x5EC2_E7A9i32.to_ne_bytes());
@@ -236,9 +273,11 @@ fn ctrl_c_stops_the_program() {
     use std::io::{BufRead, BufReader};
     let fixture = Fixture::start();
     let pid = fixture.pid().to_string();
+    let address = fixture.buffer.to_string();
     // Watching is meant to be stopped, but waiting for a condition is not.
     for (arguments, code) in [
         (&["process", "watch", &pid][..], 0),
+        (&["memory", "freeze", &pid, &address, "1", "--yes"], 0),
         (&["scan", &pid, "1", "-w", "-i"], 130),
     ] {
         let child = Command::new(program())

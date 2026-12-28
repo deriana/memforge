@@ -111,10 +111,34 @@ pub enum MemoryCommand {
     /// A wrong change can crash the process or damage its data. Only memory
     /// that the process itself may write can be changed.
     Write(WriteArguments),
+    /// Keep a value in memory from changing
+    ///
+    /// Writes the value again whenever the process has changed it, until you
+    /// press Ctrl+C or the process exits.
+    Freeze(FreezeArguments),
 }
 
 #[derive(Debug, Args)]
 pub struct WriteArguments {
+    #[command(flatten)]
+    pub target: ValueArguments,
+    /// Change it only if it holds this value now
+    #[arg(long, value_name = "VALUE", allow_hyphen_values = true)]
+    pub expect: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct FreezeArguments {
+    #[command(flatten)]
+    pub target: ValueArguments,
+    /// Time between two looks at the value in milliseconds
+    #[arg(long, value_name = "MS", default_value_t = 100)]
+    pub interval: u64,
+}
+
+/// A value and the place to write it to.
+#[derive(Debug, Args)]
+pub struct ValueArguments {
     /// Id of the process
     #[arg(value_parser = parse_pid)]
     pub pid: ProcessId,
@@ -127,9 +151,6 @@ pub struct WriteArguments {
     /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64 or bytes
     #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
     pub data_type: MemoryDataType,
-    /// Change it only if it holds this value now
-    #[arg(long, value_name = "VALUE", allow_hyphen_values = true)]
-    pub expect: Option<String>,
     /// Also change shared memory, which other processes or a file may see
     #[arg(long)]
     pub allow_shared: bool,

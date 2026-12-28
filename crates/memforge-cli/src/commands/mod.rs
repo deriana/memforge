@@ -1,5 +1,6 @@
 //! The commands. Each one prints its result through [`Output`].
 
+mod freeze;
 mod memory;
 mod process;
 mod scan;
