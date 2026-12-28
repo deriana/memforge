@@ -11,8 +11,8 @@ and each one is finished before the next starts.
 | 3 | Native backends | Windows and Linux done, macOS untested |
 | 4 | Scanner engine | Done |
 | 5 | Snapshot engine | Done |
-| 6 | CLI | **Next** |
-| 7 | TUI | Not started |
+| 6 | CLI | Done |
+| 7 | TUI | **Next** |
 | 8 | Stabilization and v0.1.0 | Not started |
 
 [Platform support](platform-support.md) lists exactly what was tested where.
@@ -27,8 +27,6 @@ and each one is finished before the next starts.
 - **CI has never run**, because the repository has not been pushed.
 - **BSD has no backend**, as decided in
   [ADR 0004](adr/0004-no-bsd-backend-yet.md). Android compiles but is untested.
-- **Process monitoring** (section 3.6 of the PRD) is not assigned to a phase.
-  The backends already detect that a process exited or that its pid was reused.
 - **Scan types** (`MemoryDataType`, `ScanQuery`, `ScanResult`, `ScanStatistics`)
   are listed as shared models in section 4.3 of the PRD. They live in
   `memforge-scanner`, and `SnapshotMetadata` in `memforge-snapshot`, since
@@ -41,12 +39,12 @@ and each one is finished before the next starts.
 
 The branch `wip/scanner-snapshot` holds a scanner, snapshot and export
 prototype with unit tests. It was written before the phase order was set and
-uses older types. It is a source of ideas and test cases for phase 6 and
-is not meant to be merged. Phases 4 and 5 replaced its scanner and snapshots.
+uses older types. It is a source of ideas and
+is not meant to be merged. Phases 4 to 6 replaced it, so it can be deleted.
 
-## Next: phase 6
+## Next: phase 7
 
-1. Application services that the CLI and the TUI share.
-2. Commands for processes, memory, scans and snapshots.
-3. JSON output, exit codes and cancellation with Ctrl+C.
-4. Process monitoring, since the services are the place for it.
+1. Navigation between processes, memory, scanner, snapshots, capabilities and
+   settings.
+2. All work in the background, so that the interface always responds.
+3. Tests that draw to memory instead of a terminal.

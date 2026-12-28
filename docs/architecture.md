@@ -12,7 +12,8 @@ A crate is created in the phase that first needs it, as decided in
 | `memforge-platform-*` | One backend per OS; the only place for FFI | 3, macOS untested |
 | `memforge-scanner` | Typed and pattern scans | 4, done |
 | `memforge-snapshot` | Snapshot format and comparison | 5, done |
-| `memforge-cli` | Command-line interface | 6 |
+| `memforge-app` | Services that the CLI and the TUI share | 6, done |
+| `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface | 7 |
 
 ## Dependencies
@@ -22,7 +23,7 @@ Arrows point from a crate to what it depends on.
 ```text
         cli        tui
           \        /
-     application services
+         memforge-app
        /     |      \
  scanner  snapshot  platform
        \     |      /    \
@@ -35,8 +36,8 @@ Arrows point from a crate to what it depends on.
 - Scanner and snapshot reach a process only through the traits in core. They
   never see a concrete backend, so they can be tested with an in-memory one.
 - Backends depend on core and nothing above it.
-- The CLI and the TUI share the same application services. Where those live is
-  decided in phase 6, when there are two callers to compare.
+- The CLI and the TUI share `memforge-app`, and use scanner and snapshot
+  directly. [ADR 0007](adr/0007-application-services.md) explains the split.
 
 ## Backend contract
 
@@ -96,15 +97,16 @@ original error.
 
 ## Logging
 
-Libraries emit events through `tracing`. Only the binaries will install a
-subscriber, so nothing is shown until phase 6. Memory contents are never logged.
+Libraries emit events through `tracing`. The CLI prints them to the standard
+error, by default only warnings. Memory contents are never logged.
 
 ## Tests
 
 - Unit tests sit next to the code. The parsers for `/proc` are plain functions
   and are tested on every OS.
 - `tests/integration` starts a fixture process with known memory contents and
-  runs the native backend and the scanner against it. Except for the benchmark,
+  runs the native backend, the scanner, snapshots and the `memforge` program
+  against it. Except for the benchmark,
   which attaches to itself, no other process is attached to.
 - The scanner is also compared with testing every address one by one, on random
   memory layouts.

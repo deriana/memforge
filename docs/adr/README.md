@@ -12,5 +12,6 @@ the old one is marked as superseded.
 | [0004: No BSD backend yet](0004-no-bsd-backend-yet.md) | Accepted |
 | [0005: Pattern search, chunk size and candidate storage](0005-scanner-algorithms.md) | Accepted |
 | [0006: Snapshot format](0006-snapshot-format.md) | Accepted |
+| [0007: Application services in a crate of their own](0007-application-services.md) | Accepted |
 
 Still to be decided: the snapshot file format, in phase 5.

@@ -3,11 +3,10 @@
 A cross-platform, read-only process memory scanner and inspector written in
 Rust, for debugging and for learning how operating systems manage memory.
 
-> **Status: early development.** The libraries can list processes and their
-> memory regions, search memory for values and byte patterns, and save and compare
-> snapshots, on Windows and Linux. The macOS backend is written but untested. There is no command-line
-> program yet. See the [roadmap](docs/roadmap.md) for what is done and what comes
-> next.
+> **Status: early development.** The `memforge` program works on Windows and
+> Linux. The macOS backend is written but untested. There is no terminal
+> interface yet. See the [roadmap](docs/roadmap.md) for what is done and what
+> comes next.
 
 ## Goals
 
@@ -29,12 +28,27 @@ cargo build
 cargo test
 ```
 
-A small example shows what the backend sees on your system:
+The program is then at `target/debug/memforge`. To install it from the source:
 
 ```sh
-cargo run -p memforge-platform --example inspect           # processes
-cargo run -p memforge-platform --example inspect -- <PID>  # memory regions
+cargo install --path crates/memforge-cli
 ```
+
+## Using it
+
+```sh
+memforge capabilities                              # what works on this system
+memforge process list --filter firefox
+memforge memory regions 1234 --writable
+memforge scan 1234 --type i32 100 --interactive    # find a value step by step
+memforge scan 1234 --pattern "48 8B ?? ?? 89 45"
+memforge snapshot create 1234 --writable -o before.mfsnap
+memforge snapshot compare before.mfsnap after.mfsnap
+```
+
+The [command line guide](docs/cli.md) covers conditions, JSON output and exit
+codes. If access is denied, [platform support](docs/platform-support.md) explains
+what your system requires.
 
 ## Layout
 
@@ -45,6 +59,8 @@ cargo run -p memforge-platform --example inspect -- <PID>  # memory regions
 | `crates/memforge-platform-windows`, `-linux`, `-macos` | The backends |
 | `crates/memforge-scanner` | Typed scans over several stages and byte pattern search |
 | `crates/memforge-snapshot` | Snapshot files and their comparison |
+| `crates/memforge-app` | Services that the interfaces share |
+| `crates/memforge-cli` | The `memforge` program |
 | `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 
@@ -53,6 +69,7 @@ is described in the [architecture document](docs/architecture.md).
 
 ## Documentation
 
+- [Command line guide](docs/cli.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 - [Platform support](docs/platform-support.md)

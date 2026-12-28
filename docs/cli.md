@@ -1,0 +1,103 @@
+# Command line
+
+`memforge --help` and `memforge <command> --help` describe every option.
+
+| Command | Purpose |
+|---|---|
+| `memforge capabilities` | What MemForge can do on this system |
+| `memforge process list` | Running processes, with `--filter` and `--owner` |
+| `memforge process inspect <PID>` | Details, and whether the process can be inspected |
+| `memforge process watch <PID>` | Reports an exit and changes of the memory layout. With `--follow` it waits for the program to start again |
+| `memforge memory regions <PID>` | Memory regions |
+| `memforge memory read <PID> <ADDRESS>` | Memory as hexadecimal numbers |
+| `memforge scan <PID> [CONDITION]` | Search for typed values |
+| `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
+| `memforge snapshot create <PID>` | Save memory to a file |
+| `memforge snapshot inspect <FILE>` | Metadata and integrity |
+| `memforge snapshot compare <OLD> <NEW>` | Differences |
+| `memforge snapshot export <FILE> <RANGE> -o <OUT>` | Raw bytes of a part |
+
+Region filters such as `--writable`, `--private` and `--region <TEXT>` work for
+`memory regions`, `scan` and `snapshot create`. If several are given, a region
+has to meet all of them.
+
+## Finding a value
+
+```sh
+memforge scan 1234 --type i32 100 --writable --interactive
+```
+
+The first scan looks for the value 100. Further conditions are then read from
+the standard input, one per line, and each keeps only the results that meet it:
+
+```text
+decreased
+< 50
+unchanged
+```
+
+If the value is not known, start without a condition. Conditions are:
+
+| Condition | Meaning |
+|---|---|
+| `100`, `= 100` | Equal. Floating-point numbers are compared exactly |
+| `> 5`, `>= 5`, `< 5`, `<= 5` | Greater or less |
+| `1..10` | Between, both ends included |
+| `unknown` | Everything, only for the first scan |
+| `increased`, `decreased`, `changed`, `unchanged` | Compared with the scan before |
+
+Byte arrays (`--type bytes`) and `--pattern` take hexadecimal digits, with `?`
+for unknown ones: `48 8B ?? 0?`.
+
+Conditions with `>` or `<` need quotes, because the shell would otherwise treat
+them as redirections.
+
+## Snapshots
+
+Creating a snapshot has to be confirmed. In a script, `--yes` does that. See the
+[security model](security-model.md#snapshots) for what such a file contains.
+
+To find out what an action changes in a process, take one snapshot before and
+one after it with the same region filters, and compare them.
+
+## JSON
+
+With `--json`, every result is one document on a line of its own:
+
+```json
+{"schema":1,"kind":"exported","data":{"file":"part.bin","file_size":4096}}
+```
+
+- `schema` rises if a change could break a script. New fields do not raise it.
+- `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
+  `memory`, `scan`, `pattern_scan`, `snapshot`, `snapshot_created`, `comparison`
+  and `exported`.
+- Addresses, scanned values and start times are strings, because many JSON
+  readers cannot hold every 64-bit number.
+- What the system did not reveal is `null`.
+- An error goes to the standard error as
+  `{"schema":1,"error":{"kind":"process_not_found","message":"…"}}`. Wrong
+  arguments are the exception and are reported as text.
+- An interactive scan prints one document per condition. `process watch` prints
+  one per event.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. A comparison that finds differences also counts as success |
+| 1 | Another error, for instance from the operating system |
+| 2 | Wrong arguments or input, or a limit was exceeded |
+| 3 | Permission denied |
+| 4 | The process does not exist, has exited or is a different one |
+| 5 | A snapshot file is damaged or unknown |
+| 6 | Not supported on this system |
+| 130 | Cancelled |
+
+Ctrl+C cancels a running operation. No partial file is left behind, and an
+interactive scan keeps its earlier results. `process watch` ends with code 0.
+
+## Diagnostics
+
+`-v` shows warnings and information about what happens internally, `-vv` and
+`-vvv` show more. Memory contents never appear there.

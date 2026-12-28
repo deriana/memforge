@@ -18,3 +18,6 @@ the project uses [Semantic Versioning](https://semver.org).
   report progress and can be cancelled.
 - `memforge-snapshot`: snapshot files with metadata, compression and an integrity
   hash, and a comparison that reports changed bytes and mappings.
+- The `memforge` program with commands for processes, memory, scans and
+  snapshots, JSON output, exit codes and cancellation with Ctrl+C.
+- Monitoring of a process for exits, restarts and changes of its memory layout.
