@@ -3,9 +3,12 @@
 //! Only the 16 basic colors are used, which follow the theme of the terminal.
 //! No information is given by color alone.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use memforge_app::{format_protection, format_size, format_timestamp, hex_line, printable};
 use memforge_core::{IdentityMatch, MemoryAddress, MemoryRegion, Support};
 use memforge_freeze::{FreezeEntry, FreezeStatus};
+use memforge_monitor::{Watch, WatchStatus};
 use memforge_snapshot::SnapshotComparison;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -54,6 +57,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Screen::Scanner => scanner(frame, body, app),
         Screen::Freeze => freeze(frame, body, app),
         Screen::Pointers => pointers(frame, body, app),
+        Screen::Monitor => monitor(frame, body, app),
         Screen::Snapshots => snapshots(frame, body, app),
         Screen::Capabilities => capabilities(frame, body, app),
         Screen::Settings => settings(frame, body, app),
@@ -129,7 +133,7 @@ fn question(what: &str, more: &str, write: &PendingWrite) -> String {
 }
 
 const HELP: &str = "\
-1-8, Tab      switch between screens
+1-9, Tab      switch between screens
 Arrows, PgUp, PgDn, Home, End   move
 /             filter the list
 Esc           cancel the running operation, or go back
@@ -139,10 +143,10 @@ Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter show bytes, toggle filters with r w x p m,
               c change the protection, u restore it
 Scanner       t type, e condition, s scan, n new, Enter bytes,
-              w change the value, f freeze it, p find pointers to it
+              w change, f freeze or m monitor it, p find pointers to it
 Freeze        Space on or off, a all, e change value, i interval, d remove
-Pointers      r follow again, k keep only the target of this one,
-              s save, l load the list of this program, Enter bytes
+Pointers      r follow, k keep this target, s save, l load, Enter bytes
+Monitor       a add an address, n name, g group, i interval, d remove
 Snapshots     c create, Enter verify, b set as base, d compare with base
 
 Conditions    100   > 5   <= 5   1..10   unknown
@@ -201,10 +205,11 @@ fn key_hints(app: &App) -> &'static str {
             "Enter bytes  / filter  r w x p m filters  c protection  u restore  ? help"
         }
         Screen::Scanner => {
-            "e condition  t type  s scan  n new  w change  f freeze  p pointers  ? help"
+            "e edit  t type  s scan  n new  w change  f freeze  m monitor  p pointers  ? help"
         }
         Screen::Freeze => "Space on/off  a all  e value  i interval  d remove  ? help  q quit",
         Screen::Pointers => "r follow  k keep target  s save  l load  Enter bytes  ? help  q quit",
+        Screen::Monitor => "a add  n name  g group  i interval  d remove  Enter bytes  ? help",
         Screen::Snapshots if app.snapshots.comparison.is_some() => "Up Down move  Esc back  ? help",
         Screen::Snapshots => "c create  Enter verify  b base  d compare  r refresh  ? help  q quit",
         Screen::Capabilities => "? help  q quit",
@@ -653,6 +658,102 @@ fn pointers(frame: &mut Frame, area: Rect, app: &mut App) {
         ]
     };
     let selection = &mut list.selection;
+    table(frame, area, title, (headers, widths), count, selection, row);
+}
+
+/// Date and time of day, both in UTC.
+fn timestamp(time: SystemTime) -> String {
+    let time = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    format_timestamp(time.as_secs())
+}
+
+fn monitor(frame: &mut Frame, area: Rect, app: &mut App) {
+    let watches = app.monitor.engine.watches();
+    let count = watches.len();
+    let selection = &mut app.monitor.selection;
+    let selected = watches.get(selection.index.min(count.saturating_sub(1)));
+    // Only if enough of the list is left.
+    let details = if count > 0 && area.height >= 16 { 9 } else { 0 };
+    let [area, below] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(details)]).areas(area);
+    if let Some(watch) = selected.filter(|_| details > 0) {
+        let updated = watch.updated.map(timestamp);
+        let title = format!(
+            "{} {}, last read {}",
+            watch.address,
+            watch.status,
+            updated.unwrap_or_else(|| "never".into())
+        );
+        let changes = app.monitor.engine.changes_after(watch.id, 0);
+        let lines: Vec<Line> = changes
+            .iter()
+            .rev()
+            .map(|change| {
+                let time = timestamp(change.time);
+                Line::from(format!("{time}  {} -> {}", change.old, change.new))
+            })
+            .collect();
+        let block = Block::bordered().title(printable(&title));
+        frame.render_widget(Paragraph::new(lines).block(block), below);
+    }
+
+    let mut title = if count == 0 {
+        "No watched values; press a here or m on a scan result".into()
+    } else {
+        format!("{count} watched values")
+    };
+    let typed = match app.field {
+        Some(Field::WatchPlace) => "address and type",
+        Some(Field::WatchName) => "name",
+        Some(Field::WatchGroup) => "group",
+        Some(Field::WatchInterval) => "interval in ms",
+        _ => "",
+    };
+    if !typed.is_empty() {
+        title = format!("New {typed}: {}", input(&app.monitor.input, true));
+    }
+    let wide = area.width >= WIDE;
+    let widths = [
+        Constraint::Fill(2),
+        Constraint::Fill(3),
+        Constraint::Length(18),
+        Constraint::Length(5),
+        Constraint::Fill(3),
+        Constraint::Fill(3),
+        Constraint::Length(7),
+        Constraint::Length(if wide { 9 } else { 0 }),
+        Constraint::Length(if wide { 23 } else { 0 }),
+    ];
+    let headers = [
+        "GROUP",
+        "NAME",
+        "ADDRESS",
+        "TYPE",
+        "CURRENT",
+        "PREVIOUS",
+        "CHANGES",
+        "INTERVAL",
+        "LAST CHANGE",
+    ];
+    let row = |index: usize| {
+        let watch: &Watch = &watches[index];
+        let previous = watch.previous.as_ref();
+        [
+            watch.group.clone(),
+            watch.name.clone(),
+            watch.address.to_string(),
+            watch.data_type.to_string(),
+            match (&watch.status, &watch.current) {
+                (WatchStatus::Failed(_), _) => "failed".into(),
+                (_, Some(value)) => value.to_string(),
+                (status, None) => status.to_string(),
+            },
+            previous.map_or_else(|| "-".into(), ToString::to_string),
+            watch.changes.to_string(),
+            format!("{} ms", watch.interval.as_millis()),
+            watch.changed.map_or_else(|| "-".into(), timestamp),
+        ]
+    };
     table(frame, area, title, (headers, widths), count, selection, row);
 }
 

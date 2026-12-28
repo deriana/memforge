@@ -17,6 +17,7 @@ use memforge_core::{
 };
 use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeId, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
+use memforge_monitor::{Monitor, Watch, WatchRequest};
 use memforge_pointer::{
     Layout, PointerPath, PointerScanOptions, Resolution, check as check_paths,
     scan as scan_pointers, targets,
@@ -42,6 +43,9 @@ const HEX_PAGE: u64 = 256;
 
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Length of a byte array that is watched, if nothing tells it.
+const WATCHED_BYTES: usize = 16;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Processes,
@@ -49,18 +53,20 @@ pub enum Screen {
     Scanner,
     Freeze,
     Pointers,
+    Monitor,
     Snapshots,
     Capabilities,
     Settings,
 }
 
 impl Screen {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Processes,
         Self::Memory,
         Self::Scanner,
         Self::Freeze,
         Self::Pointers,
+        Self::Monitor,
         Self::Snapshots,
         Self::Capabilities,
         Self::Settings,
@@ -73,6 +79,7 @@ impl Screen {
             Self::Scanner => "Scanner",
             Self::Freeze => "Freeze",
             Self::Pointers => "Pointers",
+            Self::Monitor => "Monitor",
             Self::Snapshots => "Snapshots",
             Self::Capabilities => "Capabilities",
             Self::Settings => "Settings",
@@ -84,8 +91,10 @@ impl Screen {
         match self {
             Self::Processes => "Process",
             Self::Scanner => "Scan",
+            Self::Monitor => "Watch",
             Self::Snapshots => "Files",
             Self::Capabilities => "System",
+            Self::Settings => "Setup",
             other => other.title(),
         }
     }
@@ -109,6 +118,11 @@ pub enum Field {
     FrozenValue,
     Interval,
     Protection,
+    /// A place to watch, with its type if that is not the one of the scanner.
+    WatchPlace,
+    WatchName,
+    WatchGroup,
+    WatchInterval,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -224,6 +238,14 @@ pub struct Freeze {
     pub selection: Selection,
 }
 
+/// Values of the attached process that are watched.
+#[derive(Default)]
+pub struct Watches {
+    pub engine: Monitor,
+    pub input: String,
+    pub selection: Selection,
+}
+
 /// Pointer paths. They are kept when the process is detached, because following
 /// them in the next run of the program is what they are for.
 #[derive(Default)]
@@ -333,6 +355,7 @@ pub struct App {
     pub scanner: Scanner,
     pub freeze: Freeze,
     pub pointers: Pointers,
+    pub monitor: Watches,
     pub snapshots: Snapshots,
     pub settings: Settings,
 }
@@ -368,6 +391,7 @@ impl App {
             },
             freeze: Freeze::default(),
             pointers: Pointers::default(),
+            monitor: Watches::default(),
             snapshots: Snapshots::default(),
             settings: Settings {
                 writable_only: true,
@@ -497,7 +521,7 @@ impl App {
         match key {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('?') => self.help = true,
-            KeyCode::Char(digit @ '1'..='8') => {
+            KeyCode::Char(digit @ '1'..='9') => {
                 self.open(Screen::ALL[digit as usize - '1' as usize]);
             }
             KeyCode::Tab => self.open(step(self.screen, 1)),
@@ -509,6 +533,7 @@ impl App {
                 Screen::Scanner => self.scanner_key(key),
                 Screen::Freeze => self.freeze_key(key),
                 Screen::Pointers => self.pointers_key(key),
+                Screen::Monitor => self.monitor_key(key),
                 Screen::Snapshots => self.snapshots_key(key),
                 Screen::Capabilities => {}
                 Screen::Settings => self.settings_key(key),
@@ -545,6 +570,9 @@ impl App {
             Field::NewValue => &mut self.scanner.new_value,
             Field::Protection => &mut self.memory.protection,
             Field::FreezeValue | Field::FrozenValue | Field::Interval => &mut self.freeze.input,
+            Field::WatchPlace | Field::WatchName | Field::WatchGroup | Field::WatchInterval => {
+                &mut self.monitor.input
+            }
         };
         match key {
             KeyCode::Char(character) => text.push(character),
@@ -560,6 +588,10 @@ impl App {
                     Field::FrozenValue => self.propose_refreeze(),
                     Field::Interval => self.set_interval(),
                     Field::Protection => self.plan_protection(),
+                    Field::WatchPlace => self.watch_place(),
+                    Field::WatchName | Field::WatchGroup | Field::WatchInterval => {
+                        self.edit_watch(field);
+                    }
                     Field::ProcessFilter | Field::RegionFilter => {}
                 }
             }
@@ -647,6 +679,7 @@ impl App {
             app.memory.update();
             // Values and results of another process mean nothing here.
             app.freeze.engine.clear();
+            app.monitor.engine.clear();
             let failure = app.restore_all();
             app.pointers.forget_targets();
             app.scanner.session = None;
@@ -666,6 +699,7 @@ impl App {
         }
         self.target = None;
         self.freeze.engine.clear();
+        self.monitor.engine.clear();
         let failure = self.restore_all();
         self.pointers.forget_targets();
         // Late news about the process are now out of date.
@@ -919,6 +953,12 @@ impl App {
                     self.find_paths(address);
                 }
             }
+            KeyCode::Char('m') => {
+                if let Some(result) = scanner.results.get(scanner.selection.index) {
+                    let (address, len) = (result.address, result.value.to_bytes().len());
+                    self.watch(address, self.scanner.data_type, len);
+                }
+            }
             KeyCode::Char('t') if scanner.session.is_some() => {
                 self.error("the type is fixed until a new scan is begun with n");
             }
@@ -1140,12 +1180,8 @@ impl App {
         let Some(entry) = self.selected_entry() else {
             return;
         };
-        let interval = self.freeze.input.trim().parse().map_err(|_| {
-            Error::InvalidInput("the interval is a whole number of milliseconds".into())
-        });
-        let engine = self.freeze.engine.clone();
-        let set = interval
-            .and_then(|interval| engine.set_interval(entry.id, Duration::from_millis(interval)));
+        let set = parse_interval(&self.freeze.input)
+            .and_then(|interval| self.freeze.engine.set_interval(entry.id, interval));
         self.check(set);
     }
 
@@ -1302,6 +1338,103 @@ impl App {
                 }
             },
         );
+    }
+
+    // Monitor
+
+    fn watch(&mut self, address: MemoryAddress, data_type: MemoryDataType, len: usize) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let request = WatchRequest {
+            address,
+            data_type,
+            len,
+            name: String::new(),
+            group: String::new(),
+            interval: memforge_monitor::DEFAULT_INTERVAL,
+        };
+        let added = self.monitor.engine.add(memory, request);
+        if self.check(added).is_some() {
+            self.inform(format!(
+                "watching {address}; press 6 to see all such values"
+            ));
+        }
+    }
+
+    /// Adds the place that was typed.
+    fn watch_place(&mut self) {
+        let mut words = self.monitor.input.split_whitespace();
+        let (address, data_type) = (words.next().unwrap_or_default(), words.next());
+        let parsed = address.parse().and_then(|address| {
+            let data_type = data_type.map_or(Ok(self.scanner.data_type), str::parse)?;
+            Ok((address, data_type))
+        });
+        if let Some((address, data_type)) = self.check(parsed) {
+            self.watch(
+                address,
+                data_type,
+                data_type.width().unwrap_or(WATCHED_BYTES),
+            );
+        }
+    }
+
+    fn selected_watch(&self) -> Option<Watch> {
+        let watches = self.monitor.engine.watches();
+        watches.into_iter().nth(self.monitor.selection.index)
+    }
+
+    fn monitor_key(&mut self, key: KeyCode) {
+        let watches = self.monitor.engine.watches();
+        if self.monitor.selection.key(key, watches.len()) {
+            return;
+        }
+        if key == KeyCode::Char('a') {
+            self.monitor.input.clear();
+            self.field = Some(Field::WatchPlace);
+            return;
+        }
+        let Some(watch) = watches.into_iter().nth(self.monitor.selection.index) else {
+            return;
+        };
+        let (field, input) = match key {
+            KeyCode::Char('n') => (Field::WatchName, watch.name),
+            KeyCode::Char('g') => (Field::WatchGroup, watch.group),
+            KeyCode::Char('i') => {
+                let interval = watch.interval.as_millis().to_string();
+                (Field::WatchInterval, interval)
+            }
+            KeyCode::Char('d') | KeyCode::Delete => {
+                let removed = self.monitor.engine.remove(watch.id);
+                self.check(removed);
+                return;
+            }
+            KeyCode::Enter => return self.show_bytes(watch.address),
+            _ => return,
+        };
+        self.monitor.input = input;
+        self.field = Some(field);
+    }
+
+    fn edit_watch(&mut self, field: Field) {
+        let Some(watch) = self.selected_watch() else {
+            return;
+        };
+        let engine = &self.monitor.engine;
+        let text = self.monitor.input.trim();
+        let result = match field {
+            Field::WatchName => engine.set_name(watch.id, text.into()),
+            Field::WatchGroup => engine.set_group(watch.id, text.into()),
+            _ => parse_interval(text).and_then(|interval| engine.set_interval(watch.id, interval)),
+        };
+        // Another group is at another place in the list.
+        let moved = engine
+            .watches()
+            .iter()
+            .position(|entry| entry.id == watch.id);
+        self.monitor.selection.index = moved.unwrap_or(0);
+        self.status = None;
+        self.check(result);
     }
 
     // Snapshots
@@ -1462,4 +1595,9 @@ impl App {
             self.settings.toggle();
         }
     }
+}
+
+fn parse_interval(text: &str) -> Result<Duration> {
+    let parsed = text.trim().parse().map(Duration::from_millis);
+    parsed.map_err(|_| Error::InvalidInput("the interval is a whole number of milliseconds".into()))
 }

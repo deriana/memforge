@@ -232,7 +232,7 @@ fn a_result_is_frozen_until_the_process_is_detached() {
     session.enter(" ");
     session.waits_for(&["off"]);
     let screen = session.screen_sized(80, 24);
-    assert!(screen.contains("8 Settings"), "{screen}");
+    assert!(screen.contains("9 Setup"), "{screen}");
     assert!(!screen.contains(", 1 frozen"), "{screen}");
     // Again for the same place.
     session.enter("3f\ny");
@@ -306,6 +306,42 @@ fn pointers_lead_to_a_value_after_a_restart() {
     session.shows(&["kept 1 paths"]);
     session.enter("\n");
     session.shows(&["Bytes at 0x000000090108", "80 00 00 00"]);
+}
+
+#[test]
+fn values_are_watched_in_groups() {
+    let mut session = Session::start();
+    session.enter("6a0x10\n");
+    session.shows(&["No watched values", "Error: no process is attached"]);
+    session.enter("1\n");
+    session.memory.write(0x1010, &128i32.to_ne_bytes());
+    session.enter("3e128\nm");
+    session.shows(&["watching 0x000000001010; press 6"]);
+    session.enter("6nhealth\nga player\n");
+    session.waits_for(&["1 watched values", "a player", "health", "128", "250 ms"]);
+    session.enter("i0\n");
+    session.waits_for(&["2500 ms"]);
+    session.press(KeyCode::Char('i'));
+    for _ in 0..4 {
+        session.press(KeyCode::Backspace);
+    }
+    session.enter("10\n");
+    session.memory.write(0x1010, &64i32.to_ne_bytes());
+    session.waits_for(&["128 -> 64", " 10 ms", "watching, last read"]);
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains("health"), "{screen}");
+
+    session.enter("a0x5000 bytes\na0x9000 f32\n");
+    session.waits_for(&["3 watched values", "AB AB AB", "unreadable"]);
+    session.enter("a0x5000 word\n");
+    session.shows(&["Error: invalid input: unknown data type"]);
+    // The new ones have no group, so they come first.
+    session.enter("gz\n");
+    assert_eq!(session.app.monitor.selection.index, 2);
+    session.enter("d");
+    session.shows(&["2 watched values", "f32"]);
+    session.enter("1x6");
+    session.shows(&["No watched values"]);
 }
 
 #[test]
@@ -392,9 +428,9 @@ fn a_scan_can_be_cancelled_while_the_interface_responds() {
 #[test]
 fn snapshots_are_created_verified_and_compared() {
     let mut session = Session::start();
-    session.enter("6c");
+    session.enter("7c");
     session.shows(&["Error: no process is attached"]);
-    session.enter("1\n6c");
+    session.enter("1\n7c");
     session.shows(&["Create a snapshot", "8.0 KiB", "passwords"]);
     session.enter("n");
     session.shows(&["no snapshot was created", "0 snapshots"]);
@@ -468,17 +504,17 @@ fn every_screen_fits_every_size() {
             session.screen_sized(width, height);
         }
         session.press(KeyCode::Esc);
-        session.enter("6c");
+        session.enter("7c");
         session.screen_sized(width, height);
         session.enter("n");
     }
-    session.enter("7");
+    session.enter("8");
     session.shows(&[
         "Capabilities on fake",
         "memory writing",
         "not implemented by this backend",
     ]);
-    session.enter("8 ");
+    session.enter("9 ");
     session.shows(&["Scan only writable memory", "off"]);
     session.enter("q");
     assert!(session.app.quit);
