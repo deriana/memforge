@@ -1,0 +1,16 @@
+[package]
+name = "memforge-platform-macos"
+description = "macOS backend for MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+mach2.workspace = true
+memforge-core.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

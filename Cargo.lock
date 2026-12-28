@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "mach2"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173eb56ebc9c6be115dcacdefc557bd5f7d3692ea44e98dcfc0bd257c6292ab9"
+
+[[package]]
 name = "memforge-core"
 version = "0.1.0"
 dependencies = [
@@ -20,6 +26,16 @@ name = "memforge-platform-linux"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "memforge-core",
+ "tracing",
+]
+
+[[package]]
+name = "memforge-platform-macos"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mach2",
  "memforge-core",
  "tracing",
 ]

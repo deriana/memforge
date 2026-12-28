@@ -11,9 +11,11 @@ license = "MIT"
 [workspace.dependencies]
 memforge-core = { path = "crates/memforge-core" }
 memforge-platform-linux = { path = "crates/memforge-platform-linux" }
+memforge-platform-macos = { path = "crates/memforge-platform-macos" }
 memforge-platform-windows = { path = "crates/memforge-platform-windows" }
 
 libc = "0.2"
+mach2 = "0.8"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 windows-sys = "0.101"
