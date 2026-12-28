@@ -19,6 +19,7 @@ pub fn run(arguments: &WatchArguments, platform: &dyn Platform, output: &mut Out
     let mut followed = Vec::new();
     for place in &arguments.places {
         let data_type = place.data_type.unwrap_or(arguments.data_type);
+        let data_type = data_type.resolve(memory.process())?;
         let request = WatchRequest {
             address: memforge_app::locate(memory.as_ref(), &place.address)?,
             data_type,

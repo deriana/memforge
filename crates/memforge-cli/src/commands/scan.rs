@@ -1,4 +1,5 @@
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, ErrorKind, IsTerminal, Write};
+use std::path::Path;
 
 use memforge_core::{Control, Error, MemoryRegion, Platform, ProcessMemory, RegionFilter, Result};
 use memforge_scanner::{
@@ -12,10 +13,42 @@ use crate::json;
 use crate::output::{Output, ProgressLine};
 
 pub fn run(arguments: ScanArguments, platform: &dyn Platform, output: &mut Output) -> Result<()> {
-    let comparison = Comparison::parse(arguments.data_type, &arguments.condition)?;
     let filter: RegionFilter = arguments.filter.into();
+    if arguments.load.is_some() && filter != RegionFilter::default() {
+        return Err(Error::InvalidInput(
+            "the regions are chosen by the first scan, not when its results are loaded".into(),
+        ));
+    }
+    if let Some(file) = &arguments.output {
+        // Nobody should lose the results of a long search at its end.
+        if !arguments.force && file.exists() {
+            let error = std::io::Error::from(ErrorKind::AlreadyExists);
+            return Err(Error::os(format!("create {}", file.display()), error));
+        }
+    }
     let memory = platform.attach(arguments.pid)?;
     let memory = memory.as_ref();
+    if let Some(file) = &arguments.load {
+        let mut session = memforge_app::load_results(file)?;
+        session.check_process(memory)?;
+        let comparison = arguments
+            .condition
+            .map(|text| Comparison::parse(session.data_type(), &text))
+            .transpose()?;
+        if let Some(comparison) = &comparison {
+            next(&mut session, memory, comparison, output)?;
+        }
+        print(&session, comparison.as_ref(), arguments.limit, output)?;
+        if arguments.interactive {
+            narrow_down(&mut session, memory, comparison, arguments.limit, output)?;
+        }
+        return save(
+            &session,
+            arguments.output.as_deref(),
+            arguments.force,
+            output,
+        );
+    }
     let regions = memforge_app::regions(memory, &filter)?;
     if !arguments.pattern.is_empty() {
         return patterns(
@@ -27,9 +60,11 @@ pub fn run(arguments: ScanArguments, platform: &dyn Platform, output: &mut Outpu
         );
     }
 
+    let data_type = arguments.data_type.resolve(memory.process())?;
+    let condition = arguments.condition.as_deref().unwrap_or("unknown");
     let query = ScanQuery {
         alignment: arguments.alignment,
-        ..ScanQuery::new(arguments.data_type, comparison)
+        ..ScanQuery::new(data_type, Comparison::parse(data_type, condition)?)
     };
     let mut line = ProgressLine::new("scanning", Some("matches"), output);
     let mut session = cancellable(|token| {
@@ -44,24 +79,45 @@ pub fn run(arguments: ScanArguments, platform: &dyn Platform, output: &mut Outpu
         )
     })?;
     drop(line);
-    print(&session, &query.comparison, arguments.limit, output)?;
+    print(&session, Some(&query.comparison), arguments.limit, output)?;
     if arguments.interactive {
         narrow_down(
             &mut session,
             memory,
-            query.comparison,
+            Some(query.comparison),
             arguments.limit,
             output,
         )?;
     }
-    Ok(())
+    save(
+        &session,
+        arguments.output.as_deref(),
+        arguments.force,
+        output,
+    )
+}
+
+fn save(
+    session: &ScanSession,
+    file: Option<&Path>,
+    overwrite: bool,
+    output: &mut Output,
+) -> Result<()> {
+    let Some(file) = file else {
+        return Ok(());
+    };
+    memforge_app::save_results(file, session, overwrite)?;
+    if output.is_json() {
+        return Ok(());
+    }
+    output.line(format_args!("saved to {}", file.display()))
 }
 
 /// Reads further conditions from the standard input.
 fn narrow_down(
     session: &mut ScanSession,
     memory: &dyn ProcessMemory,
-    mut latest: Comparison,
+    mut latest: Option<Comparison>,
     limit: usize,
     output: &mut Output,
 ) -> Result<()> {
@@ -81,11 +137,11 @@ fn narrow_down(
         let result = match line.trim() {
             "" => continue,
             "quit" | "exit" | "q" => return Ok(()),
-            "list" => print(session, &latest, limit, output),
+            "list" => print(session, latest.as_ref(), limit, output),
             text => Comparison::parse(session.data_type(), text).and_then(|comparison| {
                 next(session, memory, &comparison, output)?;
-                latest = comparison;
-                print(session, &latest, limit, output)
+                latest = Some(comparison);
+                print(session, latest.as_ref(), limit, output)
             }),
         };
         match result {
@@ -115,7 +171,7 @@ fn next(
 
 fn print(
     session: &ScanSession,
-    comparison: &Comparison,
+    comparison: Option<&Comparison>,
     limit: usize,
     output: &mut Output,
 ) -> Result<()> {
@@ -129,7 +185,7 @@ fn print(
         let data = json!({
             "pid": session.process().pid.get(),
             "type": session.data_type().name(),
-            "condition": comparison.to_string(),
+            "condition": comparison.map(ToString::to_string),
             "stage": session.stage(),
             "count": session.count(),
             "truncated": session.is_truncated(),

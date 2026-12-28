@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use memforge_app::{parse_location, parse_range, parse_size};
 use memforge_core::{
-    AddressRange, Error, MemoryAddress, MemoryPermissions, ProcessId, RegionFilter,
+    AddressRange, Error, MemoryAddress, MemoryPermissions, ProcessId, RegionFilter, TypeName,
 };
 use memforge_pointer::PointerPath;
-use memforge_scanner::{MemoryDataType, Pattern};
+use memforge_scanner::Pattern;
 
 /// Process memory scanner, inspector and editor.
 ///
@@ -160,7 +160,7 @@ pub struct FreezeArguments {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Also {
     pub address: PointerPath,
-    pub data_type: Option<MemoryDataType>,
+    pub data_type: Option<TypeName>,
     pub value: String,
 }
 
@@ -178,7 +178,7 @@ pub struct WatchArguments {
     pub places: Vec<Place>,
     /// Type of the values without one of their own
     #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
-    pub data_type: MemoryDataType,
+    pub data_type: TypeName,
     /// Number of bytes for the type bytes, at most 256
     #[arg(long, value_name = "N", default_value_t = 16)]
     pub length: usize,
@@ -192,7 +192,7 @@ pub struct WatchArguments {
 pub struct Place {
     pub name: String,
     pub address: PointerPath,
-    pub data_type: Option<MemoryDataType>,
+    pub data_type: Option<TypeName>,
 }
 
 #[derive(Debug, Args)]
@@ -232,9 +232,10 @@ pub struct ValueArguments {
     /// New value; for bytes hexadecimal digits such as "48 8B 05"
     #[arg(allow_hyphen_values = true)]
     pub value: String,
-    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64 or bytes
+    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, ptr (an integer as large
+    /// as a pointer of the process) or bytes
     #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
-    pub data_type: MemoryDataType,
+    pub data_type: TypeName,
     /// Also change shared memory, which other processes or a file may see
     #[arg(long)]
     pub allow_shared: bool,
@@ -250,29 +251,35 @@ Conditions:
   > 5, >= 5       greater               increased    greater than before
   < 5, <= 5       less                  decreased    less than before
   1..10           both ends included    changed, unchanged
+  100 +- 0.5      with a tolerance      increased by 5, decreased by 5 +- 0.5
 
 Byte arrays (--type bytes) take a pattern such as \"48 8B ?? 0?\".
 
 With --interactive, further conditions are read from the standard input, one
 per line. `list` shows the results again and `quit` ends the scan.
 
+With --output, the results are saved at the end. A later scan can go on with
+them through --load, as long as the process is still running.
+
 Examples:
   memforge scan 1234 --type i32 100 --writable --interactive
-  memforge scan 1234 --type f32 \"99.5..100.5\"
+  memforge scan 1234 --type f32 \"100 +- 0.5\" -o health.results.txt
+  memforge scan 1234 --load health.results.txt \"decreased by 5\"
   memforge scan 1234 --pattern \"48 8B ?? ?? 89 45\"")]
 pub struct ScanArguments {
     /// Id of the process
     #[arg(value_parser = parse_pid)]
     pub pid: ProcessId,
-    /// What to look for, see below
-    #[arg(default_value = "unknown", allow_hyphen_values = true)]
-    pub condition: String,
-    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64 or bytes
+    /// What to look for, see below [default: unknown]
+    #[arg(allow_hyphen_values = true)]
+    pub condition: Option<String>,
+    /// i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, ptr (an integer as large
+    /// as a pointer of the process) or bytes
     #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
-    pub data_type: MemoryDataType,
+    pub data_type: TypeName,
     /// Look for a byte pattern; can be repeated
     #[arg(long, value_name = "BYTES", value_parser = parse_pattern,
-          conflicts_with_all = ["condition", "data_type", "interactive", "alignment"])]
+          conflicts_with_all = ["condition", "data_type", "interactive", "alignment", "load", "output"])]
     pub pattern: Vec<Pattern>,
     /// Narrow the results down with further conditions
     #[arg(short, long)]
@@ -280,6 +287,15 @@ pub struct ScanArguments {
     /// Only addresses divisible by N [default: size of the type]
     #[arg(long, value_name = "N")]
     pub alignment: Option<u64>,
+    /// Go on with results that were saved with --output
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["data_type", "alignment"])]
+    pub load: Option<PathBuf>,
+    /// Save the results to a file
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Replace the file if it exists
+    #[arg(long, requires = "output")]
+    pub force: bool,
     /// Number of results to print
     #[arg(long, default_value_t = 100, value_name = "N")]
     pub limit: usize,
@@ -518,7 +534,7 @@ fn parse_place(text: &str) -> Result<Place, Error> {
 }
 
 /// Parses `ADDRESS[:TYPE]`.
-fn parse_typed(text: &str) -> Result<(PointerPath, Option<MemoryDataType>), Error> {
+fn parse_typed(text: &str) -> Result<(PointerPath, Option<TypeName>), Error> {
     Ok(match text.rsplit_once(':') {
         Some((address, data_type)) => (parse_location(address)?, Some(data_type.parse()?)),
         None => (parse_location(text)?, None),
@@ -537,7 +553,7 @@ fn parse_also(text: &str) -> Result<Also, Error> {
     })
 }
 
-fn parse_type(text: &str) -> Result<MemoryDataType, Error> {
+fn parse_type(text: &str) -> Result<TypeName, Error> {
     text.parse()
 }
 
@@ -552,7 +568,7 @@ fn parse_pattern(text: &str) -> Result<Pattern, Error> {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
-    use memforge_core::MemoryDataType;
+    use memforge_core::{MemoryDataType, TypeName};
 
     use super::{parse_also, parse_place};
 
@@ -561,12 +577,12 @@ mod tests {
         let place = parse_place("a=b=0x10:f32").unwrap();
         assert_eq!(place.name, "a=b");
         assert_eq!(place.address.to_string(), "0x000000000010");
-        assert_eq!(place.data_type, Some(MemoryDataType::F32));
+        assert_eq!(place.data_type, Some(TypeName::Fixed(MemoryDataType::F32)));
         let place = parse_place("16").unwrap();
         assert_eq!((place.name.as_str(), place.data_type), ("", None));
         let place = parse_place("hp=my game.exe+0x10,0x8:u8").unwrap();
         assert_eq!(place.address.to_string(), "my game.exe+0x10,0x8");
-        assert_eq!(place.data_type, Some(MemoryDataType::U8));
+        assert_eq!(place.data_type, Some(TypeName::Fixed(MemoryDataType::U8)));
         for wrong in ["", "x=", "0x10:", "0x10:int", ":i32"] {
             assert!(parse_place(wrong).is_err(), "{wrong}");
         }
@@ -576,7 +592,7 @@ mod tests {
     fn further_values_have_an_address_and_a_value() {
         let also = parse_also("a+0x10,0x8:i8=-5").unwrap();
         assert_eq!(also.address.to_string(), "a+0x10,0x8");
-        assert_eq!(also.data_type, Some(MemoryDataType::I8));
+        assert_eq!(also.data_type, Some(TypeName::Fixed(MemoryDataType::I8)));
         assert_eq!(also.value, "-5");
         assert_eq!(parse_also("0x10=1").unwrap().data_type, None);
         for wrong in ["", "0x10", "=1", "0x10:int=1"] {

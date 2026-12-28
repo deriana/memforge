@@ -7,7 +7,7 @@ use memforge_pointer::PointerPath;
 use serde_json::json;
 
 use super::{confirm, freeze, optional, protect, region_table, watch};
-use crate::args::{MemoryCommand, ValueArguments, WriteArguments};
+use crate::args::{MemoryCommand, WriteArguments};
 use crate::json;
 use crate::output::Output;
 
@@ -91,7 +91,8 @@ pub(super) fn current_value(
 
 fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Output) -> Result<()> {
     let target = &arguments.target;
-    let ValueArguments { pid, data_type, .. } = *target;
+    let memory = platform.attach_writable(target.pid)?;
+    let data_type = target.data_type.resolve(memory.process())?;
     let value = Value::parse(data_type, &target.value)?;
     let bytes = value.to_bytes();
     let expected = arguments
@@ -104,7 +105,6 @@ fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Outp
         expected: expected.as_ref().map(Value::to_bytes),
     };
 
-    let memory = platform.attach_writable(pid)?;
     let address = locate(memory.as_ref(), &target.address)?;
     if !target.yes {
         let current = current_value(memory.as_ref(), address, &value)?;

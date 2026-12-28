@@ -311,6 +311,76 @@ fn a_value_is_found_again_through_pointers() {
 }
 
 #[test]
+fn a_scan_goes_on_in_another_run() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a.results.txt");
+    let file = file.to_str().unwrap();
+    let mut fixture = Fixture::start();
+    fixture.write(100, &128.4f32.to_ne_bytes());
+    let pid = fixture.pid().to_string();
+    let address = fixture.buffer.checked_add(100).unwrap().to_string();
+
+    let first = ["scan", &pid, "-t", "f32", "128 +- 0.5", "-w", "-o", file];
+    let found = document(&first);
+    assert_eq!(found["condition"], "= 128 +- 0.5");
+    assert!(found["count"].as_u64().unwrap() > 0);
+    assert_eq!(failure(&first).0, 1, "the file exists");
+    let shown = document(&["scan", &pid, "--load", file]);
+    assert_eq!(
+        (&shown["count"], &shown["stage"]),
+        (&found["count"], &1.into())
+    );
+    assert_eq!(shown["condition"], Value::Null);
+
+    fixture.write(100, &(128.4f32 - 5.0).to_ne_bytes());
+    let load = ["scan", &pid, "--load", file, "decreased by 5"];
+    let found = document(&[&load[..], &["-o", file, "--force"]].concat());
+    let is_it = |results: &Value| {
+        let results = results.as_array().unwrap();
+        results.iter().any(|result| result["address"] == *address)
+    };
+    assert_eq!(found["stage"], 2);
+    assert!(is_it(&found["results"]));
+    let shown = document(&["scan", &pid, "--load", file]);
+    assert_eq!(
+        (&shown["count"], &shown["stage"]),
+        (&found["count"], &2.into())
+    );
+
+    let filtered = failure(&["scan", &pid, "--load", file, "--writable"]);
+    assert_eq!(filtered, (2, "invalid_input".into()));
+    let other = Fixture::start();
+    let refused = failure(&["scan", &other.pid().to_string(), "--load", file]);
+    assert_eq!(refused.0, 4, "{refused:?}");
+    std::fs::write(file, "nonsense\n").unwrap();
+    assert_eq!(failure(&load), (5, "invalid_file".into()));
+}
+
+#[test]
+fn values_can_be_as_large_as_a_pointer() {
+    let mut fixture = Fixture::start();
+    let width = match fixture.architecture.as_str() {
+        "x86" | "arm" => 4,
+        _ => 8,
+    };
+    fixture.write(96, &[0xAA; 16]);
+    let pid = fixture.pid().to_string();
+    let address = fixture.buffer.checked_add(96).unwrap().to_string();
+    let target = [&pid, &address, "0x7654321", "--type", "ptr", "--yes"];
+    let written = document(&[&["memory", "write"], &target[..]].concat());
+    assert_eq!(written["type"], format!("u{}", width * 8));
+    let expected = [
+        &0x765_4321u64.to_ne_bytes()[..width],
+        &vec![0xAA; 16 - width],
+    ]
+    .concat();
+    assert_eq!(fixture.contents(96, 16), expected);
+    let found = document(&["scan", &pid, "0x7654321", "-t", "ptr", "-w"]);
+    let results = found["results"].as_array().unwrap();
+    assert!(results.iter().any(|result| result["address"] == *address));
+}
+
+#[test]
 fn a_path_can_take_the_place_of_an_address() {
     let folder = tempfile::tempdir().unwrap();
     let list = folder.path().join("list.txt").to_str().unwrap().to_owned();

@@ -34,7 +34,7 @@ pub fn run(
             Ok(FreezeRequest {
                 process: memory.process().identity(),
                 address: locate(memory.as_ref(), location)?,
-                value: Value::parse(data_type, value)?,
+                value: Value::parse(data_type.resolve(memory.process())?, value)?,
                 interval: Duration::from_millis(arguments.interval),
                 allow_shared: target.allow_shared,
             })
