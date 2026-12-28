@@ -1,83 +1,17 @@
 //! Tests the backend of the current operating system.
 //!
 //! Only the fixture process is ever attached to. On macOS the tests need root.
-//! `MEMFORGE_FIXTURE` can point to a different build of the fixture, for
-//! example a 32-bit one.
 
 #![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+mod common;
 
+use common::{Fixture, fixture_path};
 use memforge_core::{
     Capability, Error, IdentityMatch, MemoryAddress, MemoryType, ProcessId, ProcessMemory,
 };
 use memforge_integration_tests::{BUFFER_LEN, initial_contents};
 use memforge_platform::native;
-
-struct Fixture {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    buffer: MemoryAddress,
-    architecture: String,
-}
-
-impl Fixture {
-    fn start() -> Self {
-        let mut child = Command::new(fixture_path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the fixture does not start");
-        let input = child.stdin.take().unwrap();
-        let mut output = BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        output.read_line(&mut line).unwrap();
-        let mut words = line.split_ascii_whitespace();
-        assert_eq!(words.next(), Some("ready"));
-        Self {
-            buffer: words.next().unwrap().parse().unwrap(),
-            architecture: words.next().unwrap().to_owned(),
-            child,
-            input,
-            output,
-        }
-    }
-
-    fn pid(&self) -> ProcessId {
-        ProcessId::new(self.child.id())
-    }
-
-    fn attach(&self) -> Box<dyn ProcessMemory> {
-        native().attach(self.pid()).expect("cannot attach")
-    }
-
-    fn set(&mut self, offset: usize, byte: u8) {
-        writeln!(self.input, "set {offset} {byte}").unwrap();
-        let mut line = String::new();
-        self.output.read_line(&mut line).unwrap();
-        assert_eq!(line.trim_end(), "ok");
-    }
-
-    fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-fn fixture_path() -> PathBuf {
-    std::env::var_os("MEMFORGE_FIXTURE")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_memforge-fixture").into())
-        .into()
-}
 
 fn read(memory: &dyn ProcessMemory, address: MemoryAddress, len: usize) -> Vec<u8> {
     let mut buffer = vec![0; len];
@@ -168,7 +102,7 @@ fn reads_known_contents_and_sees_changes() {
     let odd_address = fixture.buffer.checked_add(4095).unwrap();
     assert_eq!(read(memory.as_ref(), odd_address, 3), expected[4095..4098]);
 
-    fixture.set(1000, 255);
+    fixture.write(1000, &[255]);
     expected[1000] = 255;
     assert_eq!(read(memory.as_ref(), fixture.buffer, BUFFER_LEN), expected);
     assert_eq!(memory.read(fixture.buffer, &mut []).unwrap(), 0);
