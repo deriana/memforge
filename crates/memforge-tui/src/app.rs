@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use memforge_app::{
     SnapshotFile, WatchEvent, Watcher, default_snapshot_name, format_size, list_snapshots,
-    read_bytes, save_snapshot, selected_bytes,
+    load_paths, paths_file_name, read_bytes, save_paths, save_snapshot, selected_bytes,
 };
 use memforge_core::{
     CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion, Platform,
@@ -17,6 +17,10 @@ use memforge_core::{
 };
 use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeId, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
+use memforge_pointer::{
+    Layout, PointerPath, PointerScanOptions, Resolution, check as check_paths,
+    scan as scan_pointers, targets,
+};
 use memforge_protection::{Part, Plan, Protector};
 use memforge_scanner::{
     Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanResult, ScanSession,
@@ -44,17 +48,19 @@ pub enum Screen {
     Memory,
     Scanner,
     Freeze,
+    Pointers,
     Snapshots,
     Capabilities,
     Settings,
 }
 
 impl Screen {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Processes,
         Self::Memory,
         Self::Scanner,
         Self::Freeze,
+        Self::Pointers,
         Self::Snapshots,
         Self::Capabilities,
         Self::Settings,
@@ -66,9 +72,21 @@ impl Screen {
             Self::Memory => "Memory",
             Self::Scanner => "Scanner",
             Self::Freeze => "Freeze",
+            Self::Pointers => "Pointers",
             Self::Snapshots => "Snapshots",
             Self::Capabilities => "Capabilities",
             Self::Settings => "Settings",
+        }
+    }
+
+    /// For terminals where the titles do not fit.
+    pub fn short_title(self) -> &'static str {
+        match self {
+            Self::Processes => "Process",
+            Self::Scanner => "Scan",
+            Self::Snapshots => "Files",
+            Self::Capabilities => "System",
+            other => other.title(),
         }
     }
 
@@ -206,6 +224,27 @@ pub struct Freeze {
     pub selection: Selection,
 }
 
+/// Pointer paths. They are kept when the process is detached, because following
+/// them in the next run of the program is what they are for.
+#[derive(Default)]
+pub struct Pointers {
+    /// Where each path leads, if it was followed in the attached process.
+    pub paths: Vec<(PointerPath, Option<Resolution>)>,
+    /// The most common target.
+    pub common: Option<(MemoryAddress, usize)>,
+    pub truncated: bool,
+    pub selection: Selection,
+}
+
+impl Pointers {
+    fn forget_targets(&mut self) {
+        self.common = None;
+        for (_, resolution) in &mut self.paths {
+            *resolution = None;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Snapshots {
     pub files: Vec<SnapshotFile>,
@@ -254,6 +293,8 @@ pub enum Pending {
     Freeze(PendingWrite),
     Refreeze(FreezeId, PendingWrite),
     Protect(Plan),
+    /// Replace a list of pointer paths.
+    Replace(PathBuf),
 }
 
 pub struct PendingWrite {
@@ -291,6 +332,7 @@ pub struct App {
     pub memory: Memory,
     pub scanner: Scanner,
     pub freeze: Freeze,
+    pub pointers: Pointers,
     pub snapshots: Snapshots,
     pub settings: Settings,
 }
@@ -325,6 +367,7 @@ impl App {
                 selection: Selection::default(),
             },
             freeze: Freeze::default(),
+            pointers: Pointers::default(),
             snapshots: Snapshots::default(),
             settings: Settings {
                 writable_only: true,
@@ -454,7 +497,7 @@ impl App {
         match key {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('?') => self.help = true,
-            KeyCode::Char(digit @ '1'..='7') => {
+            KeyCode::Char(digit @ '1'..='8') => {
                 self.open(Screen::ALL[digit as usize - '1' as usize]);
             }
             KeyCode::Tab => self.open(step(self.screen, 1)),
@@ -465,6 +508,7 @@ impl App {
                 Screen::Memory => self.memory_key(key),
                 Screen::Scanner => self.scanner_key(key),
                 Screen::Freeze => self.freeze_key(key),
+                Screen::Pointers => self.pointers_key(key),
                 Screen::Snapshots => self.snapshots_key(key),
                 Screen::Capabilities => {}
                 Screen::Settings => self.settings_key(key),
@@ -604,6 +648,7 @@ impl App {
             // Values and results of another process mean nothing here.
             app.freeze.engine.clear();
             let failure = app.restore_all();
+            app.pointers.forget_targets();
             app.scanner.session = None;
             app.scanner.results.clear();
             app.watch_target(pid);
@@ -622,6 +667,7 @@ impl App {
         self.target = None;
         self.freeze.engine.clear();
         let failure = self.restore_all();
+        self.pointers.forget_targets();
         // Late news about the process are now out of date.
         self.target_number += 1;
         self.memory = Memory::default();
@@ -867,6 +913,12 @@ impl App {
                     self.field = Some(Field::FreezeValue);
                 }
             }
+            KeyCode::Char('p') => {
+                let selected = scanner.results.get(scanner.selection.index);
+                if let Some(address) = selected.map(|result| result.address) {
+                    self.find_paths(address);
+                }
+            }
             KeyCode::Char('t') if scanner.session.is_some() => {
                 self.error("the type is fixed until a new scan is begun with n");
             }
@@ -1097,6 +1149,161 @@ impl App {
         self.check(set);
     }
 
+    // Pointers
+
+    /// Looks for paths that lead to `target`.
+    fn find_paths(&mut self, target: MemoryAddress) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let work = move |control: &mut memforge_core::Control| {
+            let memory = memory.as_ref();
+            let layout = Layout::new(memory)?;
+            let filter = RegionFilter {
+                writable: true,
+                ..RegionFilter::default()
+            };
+            let regions = memforge_app::regions(memory, &filter)?;
+            let options = PointerScanOptions::default();
+            let found = scan_pointers(memory, &layout, &regions, target, &options, control)?;
+            let resolutions = check_paths(memory, &layout, &found.paths, control)?;
+            Ok((found, resolutions))
+        };
+        self.start("finding pointers", work, |app, result: Result<_>| {
+            let Some((found, resolutions)) = app.check(result) else {
+                return;
+            };
+            app.show_paths(found.paths, Some(resolutions));
+            app.pointers.truncated = found.truncated;
+            app.screen = Screen::Pointers;
+            if app.pointers.paths.is_empty() {
+                app.error("no path from a module leads there");
+            }
+        });
+    }
+
+    fn show_paths(&mut self, paths: Vec<PointerPath>, resolutions: Option<Vec<Resolution>>) {
+        let pointers = &mut self.pointers;
+        pointers.common = resolutions
+            .as_ref()
+            .and_then(|resolutions| targets(resolutions).first().copied());
+        pointers.paths = match resolutions {
+            Some(resolutions) => paths
+                .into_iter()
+                .zip(resolutions.into_iter().map(Some))
+                .collect(),
+            None => paths.into_iter().map(|path| (path, None)).collect(),
+        };
+    }
+
+    fn pointers_key(&mut self, key: KeyCode) {
+        let pointers = &mut self.pointers;
+        if pointers.selection.key(key, pointers.paths.len()) {
+            return;
+        }
+        match key {
+            KeyCode::Char('l') => self.load_paths(),
+            KeyCode::Char('r') if !pointers.paths.is_empty() => self.follow_paths(),
+            KeyCode::Char('s') if !pointers.paths.is_empty() => self.save_paths(false),
+            KeyCode::Char('k') => self.keep_target(),
+            KeyCode::Enter => {
+                let selected = pointers.paths.get(pointers.selection.index);
+                let target = selected
+                    .and_then(|(_, resolution)| resolution.as_ref())
+                    .and_then(Resolution::target);
+                match target {
+                    Some(target) => self.show_bytes(target),
+                    None => self.error("this path leads nowhere; r follows all of them again"),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn follow_paths(&mut self) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let paths = self.pointers.paths.iter().map(|(path, _)| path.clone());
+        let paths: Vec<PointerPath> = paths.collect();
+        let work = move |control: &mut memforge_core::Control| {
+            let layout = Layout::new(memory.as_ref())?;
+            let resolutions = check_paths(memory.as_ref(), &layout, &paths, control)?;
+            Ok((paths, resolutions))
+        };
+        self.start("following pointers", work, |app, result: Result<_>| {
+            if let Some((paths, resolutions)) = app.check(result) {
+                app.show_paths(paths, Some(resolutions));
+            }
+        });
+    }
+
+    /// Removes the paths that do not lead to the same place as the selected one.
+    fn keep_target(&mut self) {
+        if self.is_busy() {
+            return;
+        }
+        let target = |entry: &(PointerPath, Option<Resolution>)| {
+            entry.1.as_ref().and_then(Resolution::target)
+        };
+        let pointers = &mut self.pointers;
+        let selected = pointers.paths.get(pointers.selection.index);
+        let Some(wanted) = selected.and_then(target) else {
+            self.error("this path leads nowhere; r follows all of them again");
+            return;
+        };
+        pointers.paths.retain(|entry| target(entry) == Some(wanted));
+        let count = pointers.paths.len();
+        pointers.common = Some((wanted, count));
+        pointers.selection = Selection::default();
+        self.inform(format!("kept {count} paths"));
+    }
+
+    /// The list of the attached program.
+    fn paths_file(&mut self) -> Option<PathBuf> {
+        let memory = self.attached()?;
+        Some(self.folder.join(paths_file_name(&memory.process().name)))
+    }
+
+    fn save_paths(&mut self, overwrite: bool) {
+        let Some(file) = self.paths_file() else {
+            return;
+        };
+        if !overwrite && file.exists() {
+            self.pending = Some(Pending::Replace(file));
+            return;
+        }
+        let paths = self.pointers.paths.iter().map(|(path, _)| path.clone());
+        let paths: Vec<PointerPath> = paths.collect();
+        self.start(
+            "saving",
+            move |_| save_paths(&file, &paths, overwrite).map(|()| file),
+            |app, result| {
+                if let Some(file) = app.check(result) {
+                    app.inform(format!("saved to {}", file.display()));
+                }
+            },
+        );
+    }
+
+    fn load_paths(&mut self) {
+        let Some(file) = self.paths_file() else {
+            return;
+        };
+        self.start(
+            "loading",
+            move |_| load_paths(&file),
+            |app, result| {
+                if let Some(paths) = app.check(result) {
+                    app.show_paths(paths, None);
+                    app.pointers.truncated = false;
+                    app.pointers.selection = Selection::default();
+                    app.follow_paths();
+                }
+            },
+        );
+    }
+
     // Snapshots
 
     fn refresh_snapshots(&mut self) {
@@ -1165,6 +1372,7 @@ impl App {
         if !matches!(key, KeyCode::Char('y' | 'Y')) {
             self.inform(match pending {
                 Pending::Snapshot(_) => "no snapshot was created",
+                Pending::Replace(_) => "the list was not saved",
                 _ => "nothing was changed",
             });
             return;
@@ -1174,6 +1382,7 @@ impl App {
             Pending::Write(write) => self.change(write),
             Pending::Freeze(write) => self.freeze_result(write),
             Pending::Protect(plan) => self.protect(plan),
+            Pending::Replace(_) => self.save_paths(true),
             Pending::Refreeze(id, write) => {
                 let set = self.freeze.engine.set_value(id, write.new);
                 self.check(set);

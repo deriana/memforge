@@ -863,6 +863,7 @@ dependencies = [
  "memforge-core",
  "memforge-freeze",
  "memforge-memory",
+ "memforge-pointer",
  "memforge-protection",
  "memforge-scanner",
  "memforge-snapshot",

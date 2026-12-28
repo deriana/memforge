@@ -232,7 +232,7 @@ fn a_result_is_frozen_until_the_process_is_detached() {
     session.enter(" ");
     session.waits_for(&["off"]);
     let screen = session.screen_sized(80, 24);
-    assert!(screen.contains("7 Settings"), "{screen}");
+    assert!(screen.contains("8 Settings"), "{screen}");
     assert!(!screen.contains(", 1 frozen"), "{screen}");
     // Again for the same place.
     session.enter("3f\ny");
@@ -244,6 +244,68 @@ fn a_result_is_frozen_until_the_process_is_detached() {
     session.enter("4");
     session.shows(&["No frozen values", "no process attached"]);
     assert!(session.app.freeze.engine.entries().is_empty());
+}
+
+/// A program with a variable at `module + 0x10` that leads to 128.
+fn program(module: u64, heap: u64) -> FakeProcess {
+    let memory = FakeProcess::new()
+        .map(module, vec![0; 0x1000])
+        .map(heap, vec![0; 0x1000]);
+    memory.name_module(module, "/games/game");
+    memory.write(module + 0x10, &(heap + 0x100).to_ne_bytes());
+    memory.write(heap + 0x108, &128i32.to_ne_bytes());
+    memory
+}
+
+#[test]
+fn pointers_lead_to_a_value_after_a_restart() {
+    let mut session = Session::with_memory(program(0x10000, 0x50000));
+    session.enter("5");
+    session.shows(&["No pointer paths"]);
+    session.enter("l");
+    session.shows(&["Error: no process is attached"]);
+    session.enter("1\n3e128\np");
+    assert_eq!(session.app.screen, Screen::Pointers);
+    session.shows(&[
+        "1 of 1 paths lead to 0x000000050108",
+        "game+0x10",
+        "0x8",
+        "valid",
+    ]);
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains("game+0x10"), "{screen}");
+    session.enter("s");
+    session.shows(&["saved to", "fake.pointers.txt"]);
+    session.enter("s");
+    session.shows(&["exists already"]);
+    session.enter("n");
+    session.shows(&["the list was not saved"]);
+    session.enter("sy");
+    session.shows(&["saved to"]);
+
+    // The program starts again and is loaded elsewhere.
+    session.platform.stop(7);
+    let restarted = Arc::new(program(0x30000, 0x90000));
+    session.platform.start(8, 2, Some(restarted));
+    session.enter("1r");
+    session.app.processes.selection.index = 0;
+    session.enter("\n5");
+    session.shows(&["1 paths", "not checked"]);
+    session.enter("r");
+    session.shows(&["1 of 1 paths lead to 0x000000090108"]);
+    // The same with the file.
+    session.app.pointers.paths.clear();
+    session.enter("l");
+    session.shows(&["1 of 1 paths lead to 0x000000090108"]);
+    session.app.pointers.paths[0].0.offsets = vec![0x5000];
+    session.enter("r");
+    session.shows(&["broken: an offset leaves the memory"]);
+    session.enter("k");
+    session.shows(&["Error: this path leads nowhere"]);
+    session.enter("lk");
+    session.shows(&["kept 1 paths"]);
+    session.enter("\n");
+    session.shows(&["Bytes at 0x000000090108", "80 00 00 00"]);
 }
 
 #[test]
@@ -330,9 +392,9 @@ fn a_scan_can_be_cancelled_while_the_interface_responds() {
 #[test]
 fn snapshots_are_created_verified_and_compared() {
     let mut session = Session::start();
-    session.enter("5c");
+    session.enter("6c");
     session.shows(&["Error: no process is attached"]);
-    session.enter("1\n5c");
+    session.enter("1\n6c");
     session.shows(&["Create a snapshot", "8.0 KiB", "passwords"]);
     session.enter("n");
     session.shows(&["no snapshot was created", "0 snapshots"]);
@@ -401,22 +463,22 @@ fn every_screen_fits_every_size() {
     let mut session = Session::start();
     session.enter("\n");
     for (width, height) in [(1, 1), (20, 5), (40, 10), (80, 24), (300, 100)] {
-        for screen in "1234567?".chars() {
+        for screen in "12345678?".chars() {
             session.enter(&screen.to_string());
             session.screen_sized(width, height);
         }
         session.press(KeyCode::Esc);
-        session.enter("5c");
+        session.enter("6c");
         session.screen_sized(width, height);
         session.enter("n");
     }
-    session.enter("6");
+    session.enter("7");
     session.shows(&[
         "Capabilities on fake",
         "memory writing",
         "not implemented by this backend",
     ]);
-    session.enter("7 ");
+    session.enter("8 ");
     session.shows(&["Scan only writable memory", "off"]);
     session.enter("q");
     assert!(session.app.quit);

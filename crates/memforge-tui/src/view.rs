@@ -29,7 +29,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     ])
     .areas(frame.area());
 
-    let titles = Screen::ALL.map(|screen| format!("{} {}", screen.index() + 1, screen.title()));
+    let titles = Screen::ALL.map(|screen| {
+        let title = if frame.area().width >= WIDE {
+            screen.title()
+        } else {
+            screen.short_title()
+        };
+        format!("{} {title}", screen.index() + 1)
+    });
     let selected = Style::new().add_modifier(Modifier::REVERSED);
     frame.render_widget(
         Tabs::new(titles)
@@ -46,6 +53,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Screen::Memory => memory(frame, body, app),
         Screen::Scanner => scanner(frame, body, app),
         Screen::Freeze => freeze(frame, body, app),
+        Screen::Pointers => pointers(frame, body, app),
         Screen::Snapshots => snapshots(frame, body, app),
         Screen::Capabilities => capabilities(frame, body, app),
         Screen::Settings => settings(frame, body, app),
@@ -85,6 +93,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             );
             popup(frame, "Change the protection", &text);
         }
+        Some(Pending::Replace(path)) => {
+            let text = format!(
+                "{}\nexists already.\n\nPress y to replace it or any other key to cancel.",
+                printable(&path.to_string_lossy())
+            );
+            popup(frame, "Save the pointer paths", &text);
+        }
         Some(Pending::Snapshot(_)) | None => {}
     }
     if let Some(Pending::Snapshot(pending)) = &app.pending {
@@ -114,7 +129,7 @@ fn question(what: &str, more: &str, write: &PendingWrite) -> String {
 }
 
 const HELP: &str = "\
-1-7, Tab      switch between screens
+1-8, Tab      switch between screens
 Arrows, PgUp, PgDn, Home, End   move
 /             filter the list
 Esc           cancel the running operation, or go back
@@ -124,8 +139,10 @@ Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter show bytes, toggle filters with r w x p m,
               c change the protection, u restore it
 Scanner       t type, e condition, s scan, n new, Enter bytes,
-              w change the value, f freeze it
+              w change the value, f freeze it, p find pointers to it
 Freeze        Space on or off, a all, e change value, i interval, d remove
+Pointers      r follow again, k keep only the target of this one,
+              s save, l load the list of this program, Enter bytes
 Snapshots     c create, Enter verify, b set as base, d compare with base
 
 Conditions    100   > 5   <= 5   1..10   unknown
@@ -184,9 +201,10 @@ fn key_hints(app: &App) -> &'static str {
             "Enter bytes  / filter  r w x p m filters  c protection  u restore  ? help"
         }
         Screen::Scanner => {
-            "e condition  t type  s scan  n new  w change  f freeze  Enter bytes  ? help"
+            "e condition  t type  s scan  n new  w change  f freeze  p pointers  ? help"
         }
         Screen::Freeze => "Space on/off  a all  e value  i interval  d remove  ? help  q quit",
+        Screen::Pointers => "r follow  k keep target  s save  l load  Enter bytes  ? help  q quit",
         Screen::Snapshots if app.snapshots.comparison.is_some() => "Up Down move  Esc back  ? help",
         Screen::Snapshots => "c create  Enter verify  b base  d compare  r refresh  ? help  q quit",
         Screen::Capabilities => "? help  q quit",
@@ -595,6 +613,47 @@ fn freeze(frame: &mut Frame, area: Rect, app: &mut App) {
         selection,
         row,
     );
+}
+
+fn pointers(frame: &mut Frame, area: Rect, app: &mut App) {
+    let list = &mut app.pointers;
+    let count = list.paths.len();
+    let mut title = match list.common {
+        _ if count == 0 => "No pointer paths; press p on a scan result, or l".into(),
+        Some((target, common)) => format!("{common} of {count} paths lead to {target}"),
+        None => format!("{count} paths"),
+    };
+    if list.truncated {
+        title += ", stopped at a limit";
+    }
+    let widths = [
+        Constraint::Fill(3),
+        Constraint::Fill(2),
+        Constraint::Length(5),
+        Constraint::Length(18),
+        Constraint::Length(if area.width >= WIDE { 40 } else { 11 }),
+    ];
+    let headers = ["BASE", "OFFSETS", "DEPTH", "TARGET", "STATUS"];
+    let paths = &list.paths;
+    let row = |index: usize| {
+        let (path, resolution) = &paths[index];
+        let target = resolution.as_ref().and_then(|entry| entry.target());
+        let status = match resolution {
+            None => "not checked".into(),
+            Some(entry) => entry
+                .broken
+                .map_or_else(|| "valid".into(), |broken| format!("broken: {broken}")),
+        };
+        [
+            path.base.to_string(),
+            path.offsets_text(),
+            path.depth().to_string(),
+            target.map_or_else(|| "-".into(), |target| target.to_string()),
+            status,
+        ]
+    };
+    let selection = &mut list.selection;
+    table(frame, area, title, (headers, widths), count, selection, row);
 }
 
 fn snapshots(frame: &mut Frame, area: Rect, app: &mut App) {
