@@ -16,5 +16,9 @@ if ((Get-UserPath) -split ';' -notcontains $folder) { throw 'The search path was
 
 Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
 if (Test-Path "$folder\memforge.exe") { throw 'The program was not removed.' }
-if ((Get-UserPath) -ne $before) { throw 'The search path was not restored.' }
+# An empty entry at the end, which means nothing, can get lost.
+$after = Get-UserPath
+if ($after.TrimEnd(';') -ne $before.TrimEnd(';')) {
+    throw "The search path was not restored. Before: '$before' After: '$after'"
+}
 'The installer works.'
