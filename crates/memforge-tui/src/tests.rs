@@ -102,6 +102,11 @@ fn processes_are_filtered_and_attached() {
     session.enter("\n");
     assert_eq!(session.app.screen, Screen::Memory);
     session.shows(&["attached to fake (pid 7)", "2 regions", "0x000000005000"]);
+
+    session.enter("1x");
+    session.shows(&["no process attached", "detached"]);
+    session.enter("2");
+    session.shows(&["0 regions"]);
 }
 
 #[test]

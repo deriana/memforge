@@ -19,10 +19,10 @@ ones work, but cut text off. From 100 columns on, some lists have more columns.
 
 ## Screens
 
-**Processes.** `Enter` attaches to the selected process, `s` changes the order
-and `r` reads the list again. The ACCESS column says "not tried" until you
-attach. MemForge does not try every process by itself, because security software
-can take that for an attack.
+**Processes.** `Enter` attaches to the selected process and `x` detaches from
+it. `s` changes the order and `r` reads the list again. The ACCESS column says
+"not tried" until you attach. MemForge does not try every process by itself,
+because security software can take that for an attack.
 
 **Memory.** The regions of the attached process. `r`, `w`, `x`, `p` and `m` show
 only readable, writable, executable, private or module regions. `Enter` shows

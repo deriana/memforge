@@ -70,7 +70,7 @@ Arrows, PgUp, PgDn, Home, End   move
 Esc           cancel the running operation, or go back
 q, Ctrl+C     quit
 
-Processes     Enter attach, s sort, r refresh
+Processes     Enter attach, x detach, s sort, r refresh
 Memory        Enter show bytes, toggle filters with r w x p m
 Scanner       t type, e condition, s scan, n new scan, Enter show bytes
 Snapshots     c create, Enter verify, b set as base, d compare with base
@@ -114,7 +114,7 @@ fn key_hints(app: &App) -> &'static str {
         return "Enter accept  Esc cancel";
     }
     match app.screen {
-        Screen::Processes => "Enter attach  / filter  s sort  r refresh  ? help  q quit",
+        Screen::Processes => "Enter attach  x detach  / filter  s sort  r refresh  ? help  q quit",
         Screen::Memory if app.memory.hex.is_some() => "Up Down PgUp PgDn move  Esc back  ? help",
         Screen::Memory => "Enter bytes  / filter  r w x p m toggle filters  ? help  q quit",
         Screen::Scanner => "e condition  t type  s scan  n new  Enter bytes  ? help  q quit",

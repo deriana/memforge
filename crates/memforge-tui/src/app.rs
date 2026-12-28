@@ -501,6 +501,7 @@ impl App {
         match key {
             KeyCode::Char('/') => self.field = Some(Field::ProcessFilter),
             KeyCode::Char('r') => self.refresh_processes(),
+            KeyCode::Char('x') => self.detach(),
             KeyCode::Char('s') => {
                 processes.sort = match processes.sort {
                     Sort::Pid => Sort::Name,
@@ -549,6 +550,19 @@ impl App {
             app.screen = Screen::Memory;
             app.inform(format!("attached to {name}"));
         });
+    }
+
+    fn detach(&mut self) {
+        if self.is_busy() || self.attached().is_none() {
+            return;
+        }
+        self.target = None;
+        // Late news about the process are now out of date.
+        self.target_number += 1;
+        self.memory = Memory::default();
+        self.scanner.session = None;
+        self.scanner.results.clear();
+        self.inform("detached");
     }
 
     /// Reports an exit or a new memory layout until another process is
