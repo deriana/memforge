@@ -9,6 +9,7 @@ rust-version = "1.88"
 license = "MIT"
 
 [workspace.dependencies]
+memforge-app = { path = "crates/memforge-app" }
 memforge-core = { path = "crates/memforge-core" }
 memforge-platform = { path = "crates/memforge-platform" }
 memforge-platform-linux = { path = "crates/memforge-platform-linux" }

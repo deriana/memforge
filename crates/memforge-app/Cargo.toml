@@ -1,0 +1,17 @@
+[package]
+name = "memforge-app"
+description = "Application services shared by the command line and terminal interfaces of MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memforge-core.workspace = true
+memforge-snapshot.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
