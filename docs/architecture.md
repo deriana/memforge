@@ -18,6 +18,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-freeze` | Keeps values from changing | Phase 5 of version 2, done |
 | `memforge-protection` | Changes protections and restores them | Phase 6 of version 2, done |
 | `memforge-pointer` | Finds and follows pointer paths | Phase 7 of version 2, done |
+| `memforge-monitor` | Follows values as they change | Phase 8 of version 2, done |
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
@@ -40,9 +41,11 @@ Arrows point from a crate to what it depends on.
             core  <-----------------------------
 ```
 
+`memforge-monitor`, which the CLI and the TUI use, depends only on core.
+
 - Core depends on no other MemForge crate and on no OS API.
-- Scanner, snapshot, memory, protection and pointer reach a process only through
-  the traits in core. They never see a concrete backend, so they can be tested
+- Scanner, snapshot, memory, protection, pointer and monitor reach a process only
+  through the traits in core. They never see a concrete backend, so they can be tested
   with an in-memory one. `SnapshotMemory` is such a stand-in, too: it makes a
   snapshot readable like a process.
 - Backends depend on core and nothing above it.
@@ -94,6 +97,14 @@ search algorithm, the chunk size and the way candidates are stored.
 A `Freezer` keeps any number of values with one thread. It writes through
 `memforge-memory` and never on its own. The [freeze engine](freeze-engine.md)
 describes the schedule, the limits and how it ends.
+
+## Monitoring
+
+A `Monitor` looks at up to 1000 values with one thread and only reads. It holds its
+lock while it notes what it saw, but not while it reads, so a slow process never
+blocks an interface that asks for the values. Values are compared as bytes, and
+the latest 100 changes of each are kept. The thread is separate from the one that
+freezes values, because looking must not delay writing.
 
 ## Snapshots
 

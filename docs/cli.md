@@ -13,6 +13,7 @@
 | `memforge memory read <PID> <ADDRESS>` | Memory as hexadecimal numbers |
 | `memforge memory write <PID> <ADDRESS> <VALUE>` | Change a value in memory |
 | `memforge memory freeze <PID> <ADDRESS> <VALUE>` | Keep a value from changing |
+| `memforge memory watch <PID> <ADDRESS>...` | Report when values change |
 | `memforge memory protect <PID> <ADDRESS> <RWX>` | Change the protection of memory |
 | `memforge scan <PID> [CONDITION]` | Search for typed values |
 | `memforge scan <PID> --pattern <BYTES>` | Search for byte patterns |
@@ -89,6 +90,21 @@ looks in milliseconds, from 10 to 3600000. The other options are the ones of
 If a write fails, the reason is shown once and MemForge tries again. See the
 [freeze engine](freeze-engine.md) for the details.
 
+## Watching values
+
+```sh
+memforge memory watch 1234 health=0x7ff61a2b3c40 0x7ff61a2b3c44:f32
+```
+
+This shows the values, and then every change with its time in UTC until you press
+Ctrl+C or the process exits. Nothing is written. An address can have a name in
+front of it and a type behind it. `--type` sets the type of all others, and
+`--length` how many bytes the type `bytes` has.
+
+MemForge looks at the values every 250 milliseconds, or as often as `--interval`
+says, from 10 to 3600000. A change that is undone before the next look is not
+noticed. Memory that cannot be read is reported and tried again.
+
 ## Finding a value again after a restart
 
 ```sh
@@ -154,17 +170,17 @@ With `--json`, every result is one document on a line of its own:
 
 - `schema` rises if a change could break a script. New fields do not raise it.
 - `kind` is one of `capabilities`, `processes`, `process`, `watch`, `regions`,
-  `memory`, `written`, `freeze`, `protection`, `scan`, `pattern_scan`,
-  `pointer_scan`, `pointer_check`, `pointer`, `snapshot`, `snapshot_created`,
-  `comparison` and `exported`.
+  `memory`, `memory_watch`, `written`, `freeze`, `protection`, `scan`,
+  `pattern_scan`, `pointer_scan`, `pointer_check`, `pointer`, `snapshot`,
+  `snapshot_created`, `comparison` and `exported`.
 - Addresses, scanned values and start times are strings, because many JSON
   readers cannot hold every 64-bit number.
 - What the system did not reveal is `null`.
 - An error goes to the standard error as
   `{"schema":1,"error":{"kind":"process_not_found","message":"…"}}`. Wrong
   arguments are the exception and are reported as text.
-- An interactive scan prints one document per condition. `process watch` prints
-  one per event, `memory freeze` one whenever its status changes, and
+- An interactive scan prints one document per condition. `process watch` and
+  `memory watch` print one per event, `memory freeze` one whenever its status changes, and
   `memory protect` one for the change and one for its end.
 
 ## Exit codes
@@ -181,7 +197,7 @@ With `--json`, every result is one document on a line of its own:
 | 130 | Cancelled |
 
 Ctrl+C cancels a running operation. No partial file is left behind, and an
-interactive scan keeps its earlier results. `process watch`,
+interactive scan keeps its earlier results. `process watch`, `memory watch`,
 `memory freeze` and `memory protect` end with code 0.
 
 ## Diagnostics

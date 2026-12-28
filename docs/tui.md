@@ -12,7 +12,7 @@ and the screens have longer names.
 
 | Key | Action |
 |---|---|
-| `1` to `8`, `Tab` | Switch between screens |
+| `1` to `9`, `Tab` | Switch between screens |
 | Arrows, `PgUp`, `PgDn`, `Home`, `End` | Move |
 | `/` | Filter the list |
 | `Esc` | Cancel the running operation, or go back |
@@ -41,7 +41,7 @@ begins a new one. The first 1000 results are listed, but all of them are kept.
 If a scan fails or is cancelled, the results of the one before remain. `w`
 changes the value of the selected result, after you have confirmed it. `f`
 freezes it, which means that MemForge writes the value again whenever the
-process changes it. `p` looks for pointer paths to it.
+process changes it. `m` adds it to the monitor. `p` looks for pointer paths to it.
 
 **Freeze.** All frozen values with their current value and status. `Space` turns
 one on or off and `a` all of them. `e` changes the value, `i` the interval in
@@ -54,6 +54,13 @@ follow them. `k` keeps only the paths with the same target as the selected one.
 `s` saves the list in the folder for snapshots, under the name of the program, and
 `l` loads it. `Enter` shows the bytes at the target. The search uses the default
 [limits](pointer-scanning.md#limits); the command line can change them.
+
+**Monitor.** Watched values with the current and the previous one, how often they
+changed and when. Below the list are the latest changes of the selected value,
+up to 100 of which are remembered, and when it was last read. `a` adds an address,
+with a type such as `0x7ff61a2b3c40 f32` or else the one of the scanner. `n` gives
+the value a name, `g` puts it in a group, `i` changes the interval in milliseconds
+and `d` removes it. Detaching removes all of them. The times are in UTC.
 
 **Snapshots.** `c` saves the regions that the memory screen shows, after you
 have confirmed it. `Enter` checks whether a file is intact. To compare two

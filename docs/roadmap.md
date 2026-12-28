@@ -14,24 +14,22 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 5 | Freeze engine | Done |
 | 6 | Protection manager | Done, not possible on Linux |
 | 7 | Pointer scanner | Done |
-| 8 | Snapshots and monitor | **Next**, snapshots work |
-| 9 | CLI and TUI | Done for the finished features |
+| 8 | Snapshots and monitor | Done |
+| 9 | CLI and TUI | **Next**, some parts are missing |
 | 10 | Optimization and release | Not started for this version |
 
-## Next: phase 8
+## Next: phase 9
 
-1. A monitor for selected addresses that shows the current, previous, lowest and
-   highest value, how often it changed and when.
-2. Limits for the number of addresses, the interval and the history.
-3. A command in the CLI and a screen in the TUI.
+1. An editor screen in the TUI that works without a scan.
+2. A filter for an exact protection and limits for the pointer scan in the TUI.
+3. Pointer paths in place of an address for writing, freezing and watching.
+4. Several frozen values at once in the CLI.
 
 ## Gaps in finished phases
 
 - Scanner: pointer-sized integers, increased by and decreased by, a tolerance
   for floats, saving and loading results.
-- Writing and freezing take an address. A pointer path has to be resolved first.
-- TUI: a filter for an exact protection, and limits for the pointer scan.
-- TUI: an editor screen that works without a scan.
+- The interfaces lack what is listed under phase 9.
 
 ## After the PRD
 

@@ -93,12 +93,6 @@ macOS has never been run, so nothing is verified there. See
 | Filter for the searched memory | In progress: writable or all of it |
 | Pointer scanner in the TUI | Verified, with the default limits only |
 
-## Not started
-
-| Requirement | Status |
-|---|---|
-| Monitor for selected addresses (3.10) | Pending |
-
 ## Snapshots (3.9)
 
 | Requirement | Status |
@@ -106,6 +100,17 @@ macOS has never been run, so nothing is verified there. See
 | Create, save, load, compare, export, verify | Verified |
 | Compare memory mappings | Verified |
 | Pointer candidates | Verified, found in the snapshot instead of stored in it |
+
+## Real-time monitor (3.10)
+
+| Requirement | Status |
+|---|---|
+| Watch selected addresses, add and remove them | Verified |
+| Show the current and the previous value, notice changes | Verified, unless a change is undone between two looks |
+| Show when the value was read and when it changed | Verified |
+| Choose the interval | Verified |
+| Groups | Verified in the TUI, the CLI has names only |
+| Never block the interface | Verified |
 
 ## Platforms (2, 5)
 

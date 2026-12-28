@@ -35,6 +35,8 @@ Planned as version 0.1.0.
 - `memforge-pointer`: paths of pointers from a module to a value can be found,
   saved and followed after a restart or in a snapshot, with `memforge pointer` or
   on the pointer screen of the terminal interface.
+- `memforge-monitor`: values can be watched as they change, with
+  `memforge memory watch` or on the monitor screen of the terminal interface.
 - Regions show their initial protection and copy-on-write on Windows, and can be
   filtered by an exact protection.
 - Monitoring of a process for exits, restarts and changes of its memory layout.
