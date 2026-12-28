@@ -4,7 +4,7 @@ use std::io;
 
 use crate::address::AddressRange;
 use crate::capability::Capability;
-use crate::process::ProcessId;
+use crate::process::{ProcessId, ProcessIdentity};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -34,6 +34,21 @@ pub enum Error {
 
     #[error("invalid input: {0}")]
     InvalidInput(String),
+
+    /// Going on would use more memory than the caller allowed.
+    #[error("limit exceeded: {0}")]
+    LimitExceeded(String),
+
+    /// Earlier results were used with a process they do not belong to.
+    #[error("the results belong to {expected}, which is not known to be the same as {actual}")]
+    ProcessMismatch {
+        expected: ProcessIdentity,
+        actual: ProcessIdentity,
+    },
+
+    /// The caller asked for the operation to stop.
+    #[error("cancelled")]
+    Cancelled,
 
     /// An OS call failed for a reason not covered by a more specific variant.
     #[error("could not {operation}: {source}")]
