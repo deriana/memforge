@@ -743,12 +743,21 @@ dependencies = [
  "libc",
  "memforge-cli",
  "memforge-core",
+ "memforge-memory",
  "memforge-platform",
  "memforge-scanner",
  "memforge-snapshot",
  "rayon",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "memforge-memory"
+version = "0.1.0"
+dependencies = [
+ "memforge-core",
+ "tracing",
 ]
 
 [[package]]

@@ -58,6 +58,22 @@ impl Fixture {
         }
     }
 
+    /// A part of the buffer as the process itself sees it.
+    pub fn contents(&mut self, offset: usize, len: usize) -> Vec<u8> {
+        (offset..offset + len)
+            .map(|offset| {
+                writeln!(self.input, "get {offset}").unwrap();
+                let mut line = String::new();
+                self.output.read_line(&mut line).unwrap();
+                line.trim_end()
+                    .strip_prefix("ok ")
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect()
+    }
+
     pub fn stop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
