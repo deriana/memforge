@@ -60,7 +60,7 @@ changed 0x0272b02b5f44 from 131 to 9999
 | 📈 **Watch** | See values as they change |
 | 📸 **Compare** | Save snapshots of memory and list the differences |
 | 🛡️ **Protect** | Change the protection of memory for a while, where the system allows it |
-| 🤖 **AI agents** | Let an agent do all this over MCP, only in processes that you choose |
+| 🤖 **AI agents** | Let an agent find and change values over MCP, only in processes that you choose |
 
 ## Choose your interface
 
