@@ -12,6 +12,7 @@ bench = false
 [dependencies]
 memchr.workspace = true
 memforge-core.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

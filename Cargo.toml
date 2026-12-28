@@ -19,6 +19,7 @@ libc = "0.2"
 mach2 = "0.8"
 memchr = "2"
 proptest = { version = "1", default-features = false, features = ["std"] }
+rayon = "1"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 windows-sys = "0.101"
