@@ -22,5 +22,9 @@ proptest.workspace = true
 name = "scan"
 harness = false
 
+[[bench]]
+name = "allocations"
+harness = false
+
 [lints]
 workspace = true
