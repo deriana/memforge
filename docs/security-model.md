@@ -94,5 +94,7 @@ personal data. Whoever can read the file can read those secrets.
 - The owner of the process is not recorded.
 - An integrity hash detects damage. It does not keep the contents secret, and it
   does not prove who made the file.
+- The window saves names and pointer paths in the data folder of the user, but only
+  after a click on "Save", and never the values.
 - `.gitignore` excludes snapshot files and saved scan results. The latter contain
   the values that were found.

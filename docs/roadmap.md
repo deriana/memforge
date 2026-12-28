@@ -34,8 +34,8 @@ The [test plan](test-plan.md) with a real program, and then the steps
 
 - **Access for AI agents** is done, see [AI agents](mcp.md). It was tested with a
   client of our own, but not with a real agent yet.
-- **A window** is done, see [the window](gui.md). It was opened on Windows, but only
-  compiled for Linux and macOS.
+- **A window** is done, see [the window](gui.md). It was used with a real
+  game on Windows, but only compiled for Linux and macOS.
 
 ## Open points
 

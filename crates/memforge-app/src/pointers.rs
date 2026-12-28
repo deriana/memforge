@@ -85,6 +85,11 @@ pub fn save_paths(path: &Path, paths: &[PointerPath], overwrite: bool) -> Result
 }
 
 pub fn load_paths(path: &Path) -> Result<Vec<PointerPath>> {
+    read_paths(&read_list(path)?)
+}
+
+/// The text of a list of paths.
+pub(crate) fn read_list(path: &Path) -> Result<String> {
     let failed = |error| Error::os(format!("read {}", path.display()), error);
     let file = std::fs::File::open(path).map_err(failed)?;
     let mut bytes = Vec::new();
@@ -94,7 +99,6 @@ pub fn load_paths(path: &Path) -> Result<Vec<PointerPath>> {
     if bytes.len() as u64 > MAX_LIST {
         return Err(Error::InvalidFile("the list of paths is too long".into()));
     }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| Error::InvalidFile("it is not a list of pointer paths".into()))?;
-    read_paths(&text)
+    String::from_utf8(bytes)
+        .map_err(|_| Error::InvalidFile("it is not a list of pointer paths".into()))
 }

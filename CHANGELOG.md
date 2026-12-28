@@ -54,4 +54,6 @@ Planned as version 0.1.0.
   chose, through the Model Context Protocol.
 - `memforge-gui`, a window that leads from choosing a program to changing a number in
   it. A box next to each match freezes it.
+- The window can remember a value by its pointer paths, and finds it again when the
+  program is opened the next time.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

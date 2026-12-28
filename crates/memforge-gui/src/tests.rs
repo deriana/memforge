@@ -3,6 +3,7 @@
 #[path = "../../memforge-app/tests/common/mod.rs"]
 mod common;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,14 +37,22 @@ fn collect(shape: &Shape, texts: &mut Vec<(String, Rect)>) {
 
 impl Window {
     fn open() -> Self {
+        Self::with(FakeProcess::new().map(0x1000, vec![0; 0x2000]), None)
+    }
+
+    fn with(memory: FakeProcess, folder: Option<&Path>) -> Self {
         let platform = Arc::new(FakePlatform::default());
-        let memory = Arc::new(FakeProcess::new().map(0x1000, vec![0; 0x2000]));
+        let memory = Arc::new(memory);
         platform.start(7, 1, Some(memory.clone()));
         platform.start(8, 2, None);
         platform.rename(8, "locked");
         let context = Context::default();
         view::set_style(&context);
-        let mut app = App::new(platform.clone(), Arc::new(|| {}));
+        let mut app = App::new(
+            platform.clone(),
+            Arc::new(|| {}),
+            folder.map(Path::to_path_buf),
+        );
         // The processes of the tests have no architecture.
         app.show_all = true;
         Self {
@@ -113,8 +122,12 @@ impl Window {
     }
 
     fn enter(&mut self) {
+        self.key(Key::Enter);
+    }
+
+    fn key(&mut self, key: Key) {
         self.frame(vec![Event::Key {
-            key: Key::Enter,
+            key,
             physical_key: None,
             pressed: true,
             repeat: false,
@@ -127,6 +140,16 @@ impl Window {
         let address = MemoryAddress::new(address);
         self.memory.read(address, &mut bytes).unwrap();
         i32::from_ne_bytes(bytes)
+    }
+
+    /// Like `wait_for`, but the window is drawn meanwhile.
+    fn wait_seeing(&mut self, address: u64, value: i32) {
+        let started = Instant::now();
+        while self.value(address) != value {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            self.frame(Vec::new());
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn wait_for(&mut self, address: u64, value: i32) {
@@ -214,6 +237,133 @@ fn a_match_is_frozen_and_let_go_with_its_box() {
     window.memory.write(0x1010, &5i32.to_ne_bytes());
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(window.value(0x1010), 5);
+}
+
+const MODULE: u64 = 0x40_0000;
+
+/// A program with a pointer to an object that holds the money.
+fn game(object: u64, money: i32) -> FakeProcess {
+    let program = FakeProcess::new()
+        .map(MODULE, vec![0; 0x1000])
+        .map(0x100_0000, vec![0; 0x4000]);
+    program.name_module(MODULE, "C:\\game.exe");
+    program.write(MODULE + 0x40, &object.to_ne_bytes());
+    program.write(object + 0x18, &money.to_ne_bytes());
+    program
+}
+
+#[test]
+fn a_value_is_remembered_for_the_next_start() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::with(game(0x100_1000, 900), Some(folder.path()));
+    window.click("app   (7)");
+    window.see("1. Find the number");
+    window.type_in("900");
+    window.enter();
+    window.see("3. Change it: 1 match");
+    window.click("Remember");
+    window.see("Remember it as");
+    window.type_in("Money");
+    window.click("Save");
+    window.see("Saved Money.");
+    window.see("Saved values");
+
+    // Everything is somewhere else now.
+    let object = 0x100_2000;
+    let mut window = Window::with(game(object, 750), Some(folder.path()));
+    window.click("app   (7)");
+    window.see("Money");
+    window.see("750");
+    window.click("New value");
+    window.type_in("5000");
+    window.click("Set");
+    window.see("Changed to 5000");
+    assert_eq!(window.value(object + 0x18), 5000);
+    window.click("Undo: back to 750");
+    window.see("Changed to 750");
+
+    // The frozen value follows when the program moves it.
+    window.click("Freeze");
+    window.see("Frozen at 750");
+    let next = 0x100_3000;
+    window.memory.write(next + 0x18, &10i32.to_ne_bytes());
+    window
+        .memory
+        .write(MODULE + 0x40, &0x100_3000u64.to_ne_bytes());
+    window.see("0x000001003018");
+    window.wait_for(next + 0x18, 750);
+    window.memory.write(object + 0x18, &1i32.to_ne_bytes());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        window.value(object + 0x18),
+        1,
+        "it is not its place anymore"
+    );
+
+    // While it is gone, nothing is written.
+    window.memory.write(MODULE + 0x40, &0u64.to_ne_bytes());
+    window.see("not there at the moment");
+    window.memory.write(next + 0x18, &2i32.to_ne_bytes());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(window.value(next + 0x18), 2);
+    window.memory.write(MODULE + 0x40, &next.to_ne_bytes());
+    window.wait_seeing(next + 0x18, 750);
+
+    window.click("Forget");
+    window.click("Really forget?");
+    window.see("Forgot Money.");
+    assert!(window.find("Saved values").is_none());
+    assert!(window.find("Frozen values").is_none());
+}
+
+#[test]
+fn a_known_path_can_be_typed_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::with(game(0x100_1000, 900), Some(folder.path()));
+    window.click("app   (7)");
+    window.click("Add a path");
+    window.see("Name, such as Money");
+    window.type_in("Money");
+    window.click("game.exe+0x1a40");
+    window.type_in("0x1001018");
+    window.enter();
+    window.see("an address is different after every start");
+    window.click("0x1001018");
+    window.key(Key::Home);
+    window.type_in("game.exe+0x40,0x18,");
+    window.click("Save");
+    window.see("Saved Money, but for now");
+    window.see("not there at the moment");
+    window.click("Forget");
+    window.click("Really forget?");
+    window.see("Forgot Money.");
+
+    window.click("Add a path");
+    window.see("Name, such as Money");
+    window.type_in("Money");
+    window.click("game.exe+0x1a40");
+    window.type_in("game.exe+0x40,0x18");
+    window.enter();
+    window.see("Saved Money.");
+    window.see("900");
+}
+
+#[test]
+fn a_damaged_file_is_left_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("fake.values.txt");
+    std::fs::write(&file, "nonsense\n").unwrap();
+    let mut window = Window::with(game(0x100_1000, 900), Some(folder.path()));
+    window.click("app   (7)");
+    window.see("line 1 is not valid");
+    window.click("Add a path");
+    window.see("Name, such as Money");
+    window.type_in("Money");
+    window.click("game.exe+0x1a40");
+    window.type_in("game.exe+0x40,0x18");
+    window.enter();
+    window.see("line 1 is not valid");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "nonsense\n");
 }
 
 #[test]

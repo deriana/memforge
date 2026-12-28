@@ -1,11 +1,13 @@
 //! What the window works on, without how it looks.
 
 use std::cmp::Reverse;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use memforge_app::SavedValue;
 use memforge_core::{
     CancellationToken, Control, Error, IdentityMatch, MemoryAddress, MemoryDataType, Platform,
     ProcessId, ProcessIdentity, ProcessInfo, ProcessMemory, Progress, RegionFilter, Result, Value,
@@ -14,6 +16,8 @@ use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
 use memforge_monitor::{Monitor, Watch, WatchId, WatchRequest};
 use memforge_scanner::{Comparison, ScanOptions, ScanQuery, ScanSession};
+
+use crate::saved::{Follower, NewPath, Saved};
 
 /// Matches that are listed and followed. Nobody looks through more.
 pub const MAX_SHOWN: usize = 100;
@@ -46,6 +50,8 @@ pub enum Search {
 pub enum Focus {
     Number,
     NewValue,
+    /// The name of a value that is saved.
+    Name,
 }
 
 pub struct Message {
@@ -55,8 +61,9 @@ pub struct Message {
 
 pub struct Target {
     pub process: ProcessInfo,
-    memory: Arc<dyn ProcessMemory>,
+    pub(crate) memory: Arc<dyn ProcessMemory>,
     running: Arc<AtomicBool>,
+    pub(crate) follower: Arc<Follower>,
 }
 
 impl Target {
@@ -80,9 +87,10 @@ pub struct Change {
     pub new: Value,
 }
 
-enum Outcome {
+pub(crate) enum Outcome {
     Attached(Result<Arc<dyn ProcessMemory>>),
     Scanned(Option<Box<ScanSession>>, Result<()>),
+    Remembered(Result<SavedValue>),
 }
 
 /// The work on another thread. There is at most one, so its result always fits.
@@ -131,10 +139,19 @@ pub struct App {
     pub new_value: String,
     pub change: Option<Change>,
     freezer: Freezer,
+
+    /// Where saved values are kept, if the system has a place for them.
+    pub(crate) folder: Option<PathBuf>,
+    pub saved: Vec<Saved>,
+    /// The name for the selected match, while it is typed in.
+    pub naming: Option<String>,
+    pub adding: Option<NewPath>,
+    /// The saved value that a second click removes.
+    pub forgetting: Option<usize>,
 }
 
 impl App {
-    pub fn new(platform: Arc<dyn Platform>, repaint: Repaint) -> Self {
+    pub fn new(platform: Arc<dyn Platform>, repaint: Repaint, folder: Option<PathBuf>) -> Self {
         Self {
             platform,
             repaint,
@@ -156,24 +173,29 @@ impl App {
             new_value: String::new(),
             change: None,
             freezer: Freezer::new(),
+            folder,
+            saved: Vec::new(),
+            naming: None,
+            adding: None,
+            forgetting: None,
         }
     }
 
-    fn inform(&mut self, text: impl Into<String>) {
+    pub(crate) fn inform(&mut self, text: impl Into<String>) {
         self.message = Some(Message {
             text: text.into(),
             is_error: false,
         });
     }
 
-    fn error(&mut self, error: impl ToString) {
+    pub(crate) fn error(&mut self, error: impl ToString) {
         self.message = Some(Message {
             text: memforge_app::printable(&error.to_string()),
             is_error: true,
         });
     }
 
-    fn check<T>(&mut self, result: Result<T>) -> Option<T> {
+    pub(crate) fn check<T>(&mut self, result: Result<T>) -> Option<T> {
         result.map_err(|error| self.error(error)).ok()
     }
 
@@ -181,6 +203,7 @@ impl App {
 
     /// Takes over what the threads have finished. Called for every frame.
     pub fn update(&mut self) {
+        self.update_saved();
         if let Some(listing) = &self.listing {
             match listing.try_recv() {
                 Ok(result) => {
@@ -234,7 +257,7 @@ impl App {
         });
     }
 
-    fn start(
+    pub(crate) fn start(
         &mut self,
         label: &'static str,
         work: impl FnOnce(&mut Control) -> Outcome + Send + 'static,
@@ -268,6 +291,7 @@ impl App {
                     self.attached(memory);
                 }
             }
+            Outcome::Remembered(result) => self.remembered(result),
             Outcome::Scanned(session, result) => {
                 self.session = session;
                 self.focus = Some(Focus::Number);
@@ -324,12 +348,16 @@ impl App {
             let (running, repaint) = (Arc::downgrade(&running), self.repaint.clone());
             move || wait_for_exit(platform.as_ref(), &identity, &running, &repaint)
         });
+        let follower = Arc::new(Follower::default());
+        follower.follow(memory.clone(), self.repaint.clone());
         self.start_over();
         self.target = Some(Target {
             process,
             memory,
             running,
+            follower,
         });
+        self.load_saved();
     }
 
     /// Goes back to the list of programs. Frozen values are let go.
@@ -337,6 +365,9 @@ impl App {
         if self.job.is_none() {
             self.start_over();
             self.freezer.clear();
+            self.saved.clear();
+            self.adding = None;
+            self.forgetting = None;
             self.change = None;
             self.target = None;
             self.message = None;
@@ -352,6 +383,7 @@ impl App {
         self.matches.clear();
         self.monitor.clear();
         self.selected = None;
+        self.naming = None;
         self.number.clear();
         self.new_value.clear();
         self.focus = Some(Focus::Number);
@@ -447,7 +479,11 @@ impl App {
         self.freezer.entries()
     }
 
-    fn frozen_at(&self, address: MemoryAddress, data_type: MemoryDataType) -> Option<FreezeEntry> {
+    pub(crate) fn frozen_at(
+        &self,
+        address: MemoryAddress,
+        data_type: MemoryDataType,
+    ) -> Option<FreezeEntry> {
         let mut entries = self.freezer.entries().into_iter();
         entries.find(|entry| entry.address == address && entry.value.data_type() == data_type)
     }
@@ -485,7 +521,7 @@ impl App {
         Some(target.process.identity())
     }
 
-    fn write(&mut self, address: MemoryAddress, value: Value) {
+    pub(crate) fn write(&mut self, address: MemoryAddress, value: Value) {
         let Some(identity) = self.identity() else {
             return;
         };
@@ -558,7 +594,7 @@ impl App {
         }
     }
 
-    fn keep(&mut self, address: MemoryAddress, value: Value) {
+    pub(crate) fn keep(&mut self, address: MemoryAddress, value: Value) {
         let Some(process) = self.identity() else {
             return;
         };

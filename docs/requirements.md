@@ -125,7 +125,8 @@ The same tests pass in CI on ARM64 and on macOS, there as root. See
 | Requirement | Status |
 |---|---|
 | Find, change and freeze a number with the mouse | Verified by tests that click on what is drawn |
-| Opens on Windows | Verified once by hand. Its use with a real program was not tried |
+| Remember a value by its pointer paths | Verified by tests. With a real game, a typed-in path showed the right value, but a restart was not tried in the window |
+| Opens on Windows | Verified by hand, also with a real game |
 | Opens on Linux and macOS | Only compiled |
 
 ## Release (8 to 14)

@@ -5,8 +5,12 @@ mod common;
 use std::sync::Arc;
 
 use common::{FakePlatform, FakeProcess};
-use memforge_app::{WatchEvent, Watcher, list_snapshots, save_snapshot};
-use memforge_core::{Control, ProcessId, ProcessMemory};
+use memforge_app::{
+    SavedValue, WatchEvent, Watcher, find_paths, list_snapshots, load_paths, load_values,
+    save_snapshot, save_values,
+};
+use memforge_core::{Control, MemoryAddress, MemoryDataType, ProcessId, ProcessMemory};
+use memforge_pointer::{Layout, PointerPath};
 use memforge_snapshot::CaptureOptions;
 
 #[test]
@@ -66,6 +70,86 @@ fn changes_of_the_layout_and_the_name_are_reported() {
         ("app", "renamed")
     );
     assert_eq!(watcher.poll(&platform).unwrap(), []);
+}
+
+/// Three variables of a program and the objects they point to.
+fn program(objects: [u64; 3]) -> FakeProcess {
+    let memory = FakeProcess::new()
+        .map(0x40_0000, vec![0; 0x1000])
+        .map(0x100_0000, vec![0; 0x8000]);
+    memory.name_module(0x40_0000, "C:\\game.exe");
+    for (index, object) in (0..).zip(objects) {
+        memory.write(0x40_0100 + index * 8, &object.to_ne_bytes());
+    }
+    memory
+}
+
+#[test]
+fn most_paths_decide_where_a_saved_value_is() {
+    let memory = program([0x100_1000, 0x100_1000, 0x100_1000]);
+    let target = MemoryAddress::new(0x100_1020);
+    let control = &mut Control::default();
+    let paths = find_paths(&memory, target, &[], control).unwrap();
+    assert_eq!(paths.len(), 3, "{paths:?}");
+    let value = SavedValue::new(" Money ", MemoryDataType::I32, paths).unwrap();
+    assert_eq!(value.name, "Money");
+
+    let find = |objects| {
+        let memory = program(objects);
+        let layout = Layout::new(&memory).unwrap();
+        let place = value.find(&memory, &layout).unwrap();
+        place.map(|place| (place.address.get(), place.certain))
+    };
+    assert_eq!(
+        find([0x100_3000, 0x100_2000, 0x100_3000]),
+        Some((0x100_3020, true))
+    );
+    assert_eq!(find([0x100_3000, 0, 0]), Some((0x100_3020, false)));
+    assert_eq!(find([0, 0, 0]), None);
+
+    // Only what has worked in both runs is kept.
+    let memory = program([0x100_3000, 0x100_2000, 0x100_3000]);
+    let target = MemoryAddress::new(0x100_3020);
+    let proven = find_paths(&memory, target, &value.paths, control).unwrap();
+    assert_eq!(proven.len(), 2);
+    let nowhere = MemoryAddress::new(0x100_7000);
+    assert!(find_paths(&program([0, 0, 0]), nowhere, &[], control).is_err());
+}
+
+#[test]
+fn saved_values_survive() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("new").join("game.values.txt");
+    assert_eq!(load_values(&file).unwrap(), []);
+    let paths = |text: &str| -> Vec<PointerPath> {
+        text.split(' ').map(|path| path.parse().unwrap()).collect()
+    };
+    let both = paths("game.exe+0x10,0x8 game.exe+0x18");
+    let values = [
+        SavedValue::new("Money in ¥", MemoryDataType::I32, both.clone()).unwrap(),
+        SavedValue::new("Speed", MemoryDataType::F32, both[1..].to_vec()).unwrap(),
+    ];
+    save_values(&file, &values).unwrap();
+    assert_eq!(load_values(&file).unwrap(), values);
+    // It is a list of paths as well.
+    assert_eq!(load_paths(&file).unwrap().len(), 3);
+
+    for text in [
+        "game.exe+0x10",
+        "#value i32\n",
+        "#value i32 a\n",
+        "#value what a\ngame.exe+0x10",
+        "#value bytes a\ngame.exe+0x10",
+        "#value i32 a\n0x1000",
+        "#value i32 a\n#value i32 b\ngame.exe+0x10",
+        "#value i32 a\nnonsense",
+    ] {
+        std::fs::write(&file, text).unwrap();
+        assert!(load_values(&file).is_err(), "accepted {text:?}");
+    }
+    for name in ["", "  ", "a\nb", &"a".repeat(61)] {
+        assert!(SavedValue::new(name, MemoryDataType::I32, both.clone()).is_err());
+    }
 }
 
 #[test]

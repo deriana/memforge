@@ -66,7 +66,7 @@ changed 0x0272b02b5f44 from 131 to 9999
 
 | Interface | Start it with | Good for |
 |---|---|---|
-| [Window](docs/gui.md) | `memforge-gui` | Finding, changing and freezing a number with the mouse |
+| [Window](docs/gui.md) | `memforge-gui` | Finding, changing, freezing and remembering a number with the mouse |
 | [Terminal interface](docs/tui.md) | `memforge tui` | Everything, with the keyboard |
 | [Command line](docs/cli.md) | `memforge --help` | Single steps and scripts, with `--json` |
 | [MCP server](docs/mcp.md) | `memforge mcp --allow game.exe` | AI agents. They can only read, unless you add `--write` |

@@ -2137,7 +2137,9 @@ dependencies = [
  "memforge-memory",
  "memforge-monitor",
  "memforge-platform",
+ "memforge-pointer",
  "memforge-scanner",
+ "tempfile",
 ]
 
 [[package]]

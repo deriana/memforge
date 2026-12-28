@@ -28,7 +28,34 @@ If nothing is found, the window offers to search for the same number as a decima
 number, because many programs calculate with fractions. It then accepts what the
 program may have rounded: `128` also finds 127.6, and `12.5` also finds 12.46.
 
-The list shows the values as they are now. One that has changed since the search
+## Values that are there again next time
+
+Most programs put their values somewhere else after each start. "Remember" next to
+"Change and freeze" looks for [pointer paths](pointer-scanning.md) that lead to the
+selected match, which can take some seconds. Give it a name, such as `Money`. When
+you open the same program again, the value is at the top without a search, and can be
+changed with "Set" or frozen there.
+
+- MemForge saves up to 200 paths for a value and goes where most of them lead. Compare
+  the number with the program before you change it for the first time after a restart.
+- "is this right?" means that only some of the paths still agree. Search for the value
+  and remember it again with the same name. Only the paths that were right are kept
+  then, so this also makes a good value more reliable.
+- An update of the program can make all paths useless.
+- "Add a path" at the top takes a path that you already know, such as one from
+  `memforge pointer scan`.
+- If the program moves a frozen value, MemForge follows it. While its paths lead
+  nowhere or disagree, nothing is written.
+- Some programs keep a copy of a value or multiply it, for example 1096 as 1096400.
+  Then the number here differs from the one in the program.
+
+The values of each program are in a file of their own, which the
+[command line](cli.md) also reads as a list of paths. It contains names and paths, but
+not the values. The folder is `%APPDATA%\MemForge` on Windows,
+`~/Library/Application Support/MemForge` on macOS and `~/.local/share/memforge` on
+Linux.
+
+The list of matches shows the values as they are now. One that has changed since the search
 stands out in color.
 
 ## Good to know
@@ -43,7 +70,7 @@ stands out in color.
 - "Show protected ones too" lists programs that the system does not let MemForge
   look into. Opening one usually fails.
 - If the program is closed, its matches are of no use. Choose it again after the
-  restart and search again.
+  restart. Saved values are there again, and everything else needs a new search.
 
-Pointer paths, snapshots, protections, saved results and byte patterns are only in
+The full search for pointer paths, snapshots, protections, saved results and byte patterns are only in
 the [terminal interface](tui.md) and the [command line](cli.md).

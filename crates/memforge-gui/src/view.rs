@@ -56,6 +56,7 @@ pub fn draw(app: &mut App, context: &Context) {
         return;
     }
     program_bar(app, context);
+    saved(app, context);
     frozen(app, context);
     change(app, context);
     CentralPanel::default().show(context, |ui| {
@@ -145,6 +146,15 @@ fn program_bar(app: &mut App, context: &Context) {
                     if ui.button("Other program").clicked() {
                         app.leave();
                     }
+                    if app.target.is_some()
+                        && app.adding.is_none()
+                        && ui
+                            .button("Add a path")
+                            .on_hover_text("For a pointer path that you already know")
+                            .clicked()
+                    {
+                        app.start_path();
+                    }
                 });
             });
         });
@@ -209,7 +219,7 @@ fn search(app: &mut App, ui: &mut Ui) {
                 app.search(Search::Number);
             }
             if count.is_none() {
-                number_type(app, ui);
+                number_type(&mut app.data_type, "type", ui);
             } else if ui.button("Start over").clicked() {
                 app.start_over();
             }
@@ -251,17 +261,15 @@ fn entered(field: &Response, ui: &Ui) -> bool {
     field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
 }
 
-fn number_type(app: &mut App, ui: &mut Ui) {
-    ui.selectable_value(&mut app.data_type, WHOLE, "Whole number");
-    ui.selectable_value(&mut app.data_type, DECIMAL, "Decimal number");
-    let other = OTHER_TYPES
-        .iter()
-        .find(|(entry, _)| *entry == app.data_type);
-    ComboBox::from_id_salt("type")
+fn number_type(chosen: &mut MemoryDataType, id: &str, ui: &mut Ui) {
+    ui.selectable_value(chosen, WHOLE, "Whole number");
+    ui.selectable_value(chosen, DECIMAL, "Decimal number");
+    let other = OTHER_TYPES.iter().find(|(entry, _)| *entry == *chosen);
+    ComboBox::from_id_salt(id)
         .selected_text(other.map_or("Other", |(_, text)| text))
         .show_ui(ui, |ui| {
             for (data_type, text) in OTHER_TYPES {
-                ui.selectable_value(&mut app.data_type, data_type, text);
+                ui.selectable_value(chosen, data_type, text);
             }
         });
 }
@@ -391,6 +399,15 @@ fn change(app: &mut App, context: &Context) {
                     {
                         app.freeze();
                     }
+                    if app.naming.is_none()
+                        && ui
+                            .button("Remember")
+                            .on_hover_text("Finds it again when you start the program next time")
+                            .clicked()
+                    {
+                        app.naming = Some(String::new());
+                        app.focus = Some(Focus::Name);
+                    }
                 }
                 if let Some(change) = &app.change {
                     let text = format!("Undo: back to {}", shown(&change.old));
@@ -400,6 +417,7 @@ fn change(app: &mut App, context: &Context) {
                 }
             });
         });
+        ui.add_enabled_ui(is_running, |ui| naming(app, ui));
         if let Some(change) = &app.change {
             let found = app
                 .matches
@@ -420,6 +438,162 @@ fn change(app: &mut App, context: &Context) {
         }
         ui.add_space(6.0);
     });
+}
+
+/// The name for the selected match, before it is saved.
+fn naming(app: &mut App, ui: &mut Ui) {
+    if app.selected.is_none() {
+        return;
+    }
+    let Some(name) = &mut app.naming else {
+        return;
+    };
+    let (mut save, mut cancel) = (false, false);
+    ui.horizontal(|ui| {
+        ui.label("Remember it as");
+        let edit = TextEdit::singleline(name).hint_text("Name, such as Money");
+        let field = ui.add(edit.desired_width(180.0));
+        if app.focus == Some(Focus::Name) {
+            app.focus = None;
+            field.request_focus();
+        }
+        save = ui.button("Save").clicked() || entered(&field, ui);
+        cancel = ui.button("Cancel").clicked();
+    });
+    if save {
+        app.remember();
+    } else if cancel {
+        app.naming = None;
+    }
+}
+
+/// Values that were found by their paths.
+fn saved(app: &mut App, context: &Context) {
+    enum Action {
+        Freeze(usize, bool),
+        Change(usize),
+        Forget(usize),
+    }
+    if app.saved.is_empty() && app.adding.is_none() {
+        return;
+    }
+    let is_running = app
+        .target
+        .as_ref()
+        .is_some_and(|target| target.is_running());
+    let frozen: Vec<bool> = app
+        .saved
+        .iter()
+        .map(|saved| app.is_saved_frozen(saved))
+        .collect();
+    let mut action = None;
+    TopBottomPanel::top("saved").show(context, |ui| {
+        ui.add_space(4.0);
+        if !app.saved.is_empty() {
+            ui.label(RichText::new("Saved values").strong());
+        }
+        let forgetting = app.forgetting;
+        ScrollArea::vertical().max_height(170.0).show(ui, |ui| {
+            for (index, saved) in app.saved.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    let is_there = is_running && saved.found.is_some();
+                    let mut is_frozen = frozen[index];
+                    let is_enabled = is_there || is_frozen;
+                    let freeze = Checkbox::new(&mut is_frozen, "Freeze");
+                    if ui
+                        .add_enabled(is_enabled, freeze)
+                        .on_hover_text("Keeps the value as it is, even if the program changes it")
+                        .changed()
+                    {
+                        action = Some(Action::Freeze(index, is_frozen));
+                    }
+                    ui.label(RichText::new(printable(&saved.value.name)).strong());
+                    match &saved.found {
+                        Some((place, value)) => {
+                            ui.monospace(shown(value));
+                            if !place.certain {
+                                ui.colored_label(ui.visuals().warn_fg_color, "is this right?")
+                                    .on_hover_text(
+                                        "Only some of its paths lead here. If the number is \
+                                         wrong, search for it and remember it again with the \
+                                         same name.",
+                                    );
+                            }
+                        }
+                        None => {
+                            ui.weak("not there at the moment");
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let is_sure = forgetting == Some(index);
+                        if ui
+                            .button(if is_sure { "Really forget?" } else { "Forget" })
+                            .clicked()
+                        {
+                            action = Some(Action::Forget(index));
+                        }
+                        ui.add_enabled_ui(is_there, |ui| {
+                            let set = ui.button("Set").clicked();
+                            let edit = TextEdit::singleline(&mut saved.new_value)
+                                .hint_text("New value")
+                                .id_salt(("saved", index));
+                            let field = ui.add(edit.desired_width(110.0));
+                            if set || entered(&field, ui) {
+                                action = Some(Action::Change(index));
+                            }
+                        });
+                    });
+                });
+            }
+        });
+        // Otherwise it is next to the match.
+        if app.matches.is_empty()
+            && is_running
+            && let Some(change) = &app.change
+            && ui
+                .button(format!("Undo: back to {}", shown(&change.old)))
+                .clicked()
+        {
+            app.undo();
+        }
+        new_path(app, ui);
+        ui.add_space(4.0);
+    });
+    match action {
+        Some(Action::Freeze(index, frozen)) => app.toggle_saved(index, frozen),
+        Some(Action::Change(index)) => app.change_saved(index),
+        Some(Action::Forget(index)) if app.forgetting == Some(index) => app.forget(index),
+        Some(Action::Forget(index)) => app.forgetting = Some(index),
+        None => {}
+    }
+}
+
+fn new_path(app: &mut App, ui: &mut Ui) {
+    let Some(new) = &mut app.adding else {
+        return;
+    };
+    let (mut save, mut cancel) = (false, false);
+    ui.horizontal_wrapped(|ui| {
+        let edit = TextEdit::singleline(&mut new.name).hint_text("Name, such as Money");
+        let field = ui.add(edit.desired_width(150.0));
+        if app.focus == Some(Focus::Name) {
+            app.focus = None;
+            field.request_focus();
+        }
+        let edit = TextEdit::singleline(&mut new.path).hint_text("game.exe+0x1a40,0x10");
+        let field = ui.add(edit.desired_width(330.0));
+        save = entered(&field, ui);
+    });
+    ui.horizontal_wrapped(|ui| {
+        number_type(&mut new.data_type, "path type", ui);
+        save |= ui.button("Save").clicked();
+        cancel = ui.button("Cancel").clicked();
+    });
+    if save {
+        app.add_path();
+    } else if cancel {
+        app.adding = None;
+    }
 }
 
 fn frozen(app: &mut App, context: &Context) {

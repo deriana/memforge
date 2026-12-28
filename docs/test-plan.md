@@ -37,6 +37,7 @@ Use a program that you own and that runs offline, and save its data first.
       frozen value
 - [ ] Everything is readable at the smallest and at full size, in light and dark mode
 - [ ] Closing the window lets a frozen value go
+- [ ] A value saved with "Remember" is right again after a restart of the computer
 
 ## 4. An AI agent (required for `memforge mcp`)
 
