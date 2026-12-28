@@ -294,8 +294,8 @@ impl<'a> Tools<'a> {
             "scan_results" => self.scan_results(arguments),
             "read_value" => self.read_value(arguments),
             "find_pointer_paths" => self.find_pointer_paths(arguments, token),
-            "write_value" => self.write_value(arguments),
-            "freeze_value" => self.freeze_value(arguments),
+            "write_value" => self.write_value(arguments, token),
+            "freeze_value" => self.freeze_value(arguments, token),
             "list_frozen" => arguments.only(&[]).map(|()| {
                 let entries = self.freezer.entries();
                 json!({ "frozen": entries.iter().map(frozen).collect::<Vec<_>>() })
@@ -468,7 +468,7 @@ impl<'a> Tools<'a> {
         }))
     }
 
-    fn write_value(&mut self, arguments: &Arguments) -> Result<Json> {
+    fn write_value(&mut self, arguments: &Arguments, token: &CancellationToken) -> Result<Json> {
         arguments.only(&["pid", "address", "type", "expected", "value"])?;
         let process = self.access.check(self.platform, arguments.pid()?)?;
         let memory = memforge_memory::open(self.platform, &process)?;
@@ -478,6 +478,7 @@ impl<'a> Tools<'a> {
         let options = WriteOptions {
             allow_shared: false,
             expected: Some(expected.to_bytes()),
+            cancellation: token.clone(),
         };
         // With other lengths, the comparison would never succeed.
         if expected.to_bytes().len() != value.to_bytes().len() {
@@ -509,7 +510,7 @@ impl<'a> Tools<'a> {
         }))
     }
 
-    fn freeze_value(&mut self, arguments: &Arguments) -> Result<Json> {
+    fn freeze_value(&mut self, arguments: &Arguments, token: &CancellationToken) -> Result<Json> {
         arguments.only(&["pid", "address", "type", "value", "interval_ms"])?;
         let interval = arguments.number(
             "interval_ms",
@@ -526,6 +527,7 @@ impl<'a> Tools<'a> {
             allow_shared: false,
         };
         let (process, address) = (request.process.clone(), request.address);
+        token.check()?;
         let id = self.freezer.add(self.platform, request)?;
         self.log(format_args!(
             "began to freeze {data_type} at {address} in {process}"

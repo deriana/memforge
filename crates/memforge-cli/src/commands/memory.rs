@@ -103,6 +103,7 @@ fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Outp
     let options = WriteOptions {
         allow_shared: target.allow_shared,
         expected: expected.as_ref().map(Value::to_bytes),
+        ..WriteOptions::default()
     };
 
     let address = locate(memory.as_ref(), &target.address)?;

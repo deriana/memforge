@@ -478,6 +478,30 @@ fn a_running_scan_can_be_cancelled() {
 }
 
 #[test]
+fn a_change_can_be_cancelled_while_it_is_checked() {
+    let mut client = Client::start(&["app"], true);
+    // The old value is read first, and that takes this long.
+    client.memory.slow_down(Duration::from_secs(1));
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let write = json!({ "pid": 7, "address": "0x1010", "type": "i32", "expected": 0, "value": 1 });
+    client.send(
+        json!({ "jsonrpc": "2.0", "id": "write", "method": "tools/call", "params": {
+        "name": "write_value", "arguments": write, "_meta": meta,
+    } }),
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    client.send(json!({
+        "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": "write" },
+    }));
+    client.succeed("list_processes", json!({}));
+    assert_eq!(client.value(0x1010), 0);
+    client.stop().unwrap();
+}
+
+#[test]
 fn an_endless_line_ends_the_connection() {
     let mut client = Client::start(&["app"], false);
     let mut input = client.input.take().unwrap();

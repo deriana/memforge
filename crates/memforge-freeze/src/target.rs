@@ -42,6 +42,7 @@ impl Target {
         let options = WriteOptions {
             allow_shared: job.allow_shared,
             expected: None,
+            ..WriteOptions::default()
         };
         let address = job.range.start();
         memforge_memory::write_within(self.memory.as_ref(), regions, address, &job.bytes, &options)

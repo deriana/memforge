@@ -538,6 +538,7 @@ impl App {
             let options = WriteOptions {
                 allow_shared: false,
                 expected: None,
+                ..WriteOptions::default()
             };
             memforge_memory::write(memory.as_ref(), address, &bytes, &options)
         });

@@ -7,8 +7,8 @@
 #![forbid(unsafe_code)]
 
 use memforge_core::{
-    AddressRange, Error, IdentityMatch, MemoryAddress, MemoryRegion, MemoryState, Platform,
-    ProcessIdentity, ProcessMemory, Result, WritableMemory,
+    AddressRange, CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion,
+    MemoryState, Platform, ProcessIdentity, ProcessMemory, Result, WritableMemory,
 };
 
 /// Largest change that can be made at once. Typed values need a few bytes.
@@ -21,6 +21,8 @@ pub struct WriteOptions {
     pub allow_shared: bool,
     /// Write only if the memory holds these bytes at the moment.
     pub expected: Option<Vec<u8>>,
+    /// Looked at right before the change, since the checks take some time.
+    pub cancellation: CancellationToken,
 }
 
 /// What a completed change did.
@@ -102,6 +104,7 @@ pub fn write_within(
         return Err(refused(range, "it does not hold the expected value"));
     }
 
+    options.cancellation.check()?;
     let written = memory.write(address, bytes)?;
     // Addresses are fine to log, contents are not.
     tracing::info!(
