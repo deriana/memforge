@@ -45,10 +45,13 @@ fn data_folder() -> Option<PathBuf> {
 
 /// Shows the window until the user closes it. Frozen values are let go then.
 pub fn run(platform: Arc<dyn Platform>) -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/logo.png"));
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_inner_size([720.0, 640.0])
-            .with_min_inner_size([560.0, 420.0]),
+            .with_min_inner_size([560.0, 420.0])
+            // Without an icon, the window still works.
+            .with_icon(icon.unwrap_or_default()),
         ..Default::default()
     };
     eframe::run_native(

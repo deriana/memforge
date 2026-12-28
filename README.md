@@ -82,6 +82,9 @@ cargo install --path crates/memforge-cli   # the memforge program
 cargo install --path crates/memforge-gui   # the window
 ```
 
+On Windows, `installer\build.ps1` makes an installer of both. It needs
+[Inno Setup](https://jrsoftware.org/isinfo.php).
+
 Then open the window with `memforge-gui`, or start in the terminal:
 
 ```sh
