@@ -6,7 +6,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use memforge_core::{Error, Result};
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryDataType {
@@ -137,18 +137,35 @@ impl Value {
     /// For byte arrays the whole slice is the value.
     pub fn decode(data_type: MemoryDataType, data: &[u8]) -> Option<Self> {
         Some(match data_type {
-            MemoryDataType::I8 => Self::I8(Scalar::load(data)?),
-            MemoryDataType::U8 => Self::U8(Scalar::load(data)?),
-            MemoryDataType::I16 => Self::I16(Scalar::load(data)?),
-            MemoryDataType::U16 => Self::U16(Scalar::load(data)?),
-            MemoryDataType::I32 => Self::I32(Scalar::load(data)?),
-            MemoryDataType::U32 => Self::U32(Scalar::load(data)?),
-            MemoryDataType::I64 => Self::I64(Scalar::load(data)?),
-            MemoryDataType::U64 => Self::U64(Scalar::load(data)?),
-            MemoryDataType::F32 => Self::F32(Scalar::load(data)?),
-            MemoryDataType::F64 => Self::F64(Scalar::load(data)?),
+            MemoryDataType::I8 => Self::I8(i8::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::U8 => Self::U8(u8::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::I16 => Self::I16(i16::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::U16 => Self::U16(u16::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::I32 => Self::I32(i32::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::U32 => Self::U32(u32::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::I64 => Self::I64(i64::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::U64 => Self::U64(u64::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::F32 => Self::F32(f32::from_ne_bytes(*data.first_chunk()?)),
+            MemoryDataType::F64 => Self::F64(f64::from_ne_bytes(*data.first_chunk()?)),
             MemoryDataType::Bytes => Self::Bytes(data.to_vec()),
         })
+    }
+
+    /// The value as it is stored in memory.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        match self {
+            Self::I8(value) => value.to_ne_bytes().to_vec(),
+            Self::U8(value) => value.to_ne_bytes().to_vec(),
+            Self::I16(value) => value.to_ne_bytes().to_vec(),
+            Self::U16(value) => value.to_ne_bytes().to_vec(),
+            Self::I32(value) => value.to_ne_bytes().to_vec(),
+            Self::U32(value) => value.to_ne_bytes().to_vec(),
+            Self::I64(value) => value.to_ne_bytes().to_vec(),
+            Self::U64(value) => value.to_ne_bytes().to_vec(),
+            Self::F32(value) => value.to_ne_bytes().to_vec(),
+            Self::F64(value) => value.to_ne_bytes().to_vec(),
+            Self::Bytes(bytes) => bytes.clone(),
+        }
     }
 
     pub fn data_type(&self) -> MemoryDataType {
@@ -230,40 +247,6 @@ fn parse_bytes(text: &str) -> Result<Vec<u8>> {
     })
 }
 
-/// A fixed-width primitive the scanner can compare.
-pub(crate) trait Scalar: Copy + PartialOrd + Send + Sync + 'static {
-    const WIDTH: usize;
-
-    fn load(data: &[u8]) -> Option<Self>;
-
-    fn from_value(value: &Value) -> Option<Self>;
-}
-
-macro_rules! impl_scalar {
-    ($($ty:ty => $variant:ident),* $(,)?) => {$(
-        impl Scalar for $ty {
-            const WIDTH: usize = size_of::<$ty>();
-
-            #[inline]
-            fn load(data: &[u8]) -> Option<Self> {
-                data.first_chunk().copied().map(<$ty>::from_ne_bytes)
-            }
-
-            fn from_value(value: &Value) -> Option<Self> {
-                match value {
-                    Value::$variant(value) => Some(*value),
-                    _ => None,
-                }
-            }
-        }
-    )*};
-}
-
-impl_scalar! {
-    i8 => I8, u8 => U8, i16 => I16, u16 => U16, i32 => I32, u32 => U32,
-    i64 => I64, u64 => U64, f32 => F32, f64 => F64,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +306,16 @@ mod tests {
             Some(Value::F64(1234.5))
         );
         assert_eq!(Value::decode(MemoryDataType::F64, &data[..7]), None);
+    }
+
+    #[test]
+    fn stored_values_decode_to_themselves() {
+        for data_type in MemoryDataType::ALL {
+            let value = Value::parse(data_type, "42").unwrap();
+            let bytes = value.to_bytes();
+            assert_eq!(data_type.width().unwrap_or(1), bytes.len());
+            assert_eq!(Value::decode(data_type, &bytes), Some(value));
+        }
     }
 
     #[test]

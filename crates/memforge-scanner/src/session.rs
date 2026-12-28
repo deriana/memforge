@@ -10,8 +10,8 @@ use memforge_core::{
 use crate::comparison::{Comparison, Matcher, compile};
 use crate::engine::{Collection, Plan, ScanOptions, ScanStatistics, in_batches, scan_ranges};
 use crate::results::{Candidates, Dense, DenseBlock, Sparse, aligned_offsets};
-use crate::value::{MemoryDataType, Value};
 use memforge_core::reading::readable_ranges;
+use memforge_core::{MemoryDataType, Value};
 
 /// Listed candidates handled as one piece of work.
 const CANDIDATES_PER_TASK: usize = 16 * 1024;

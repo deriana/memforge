@@ -11,12 +11,12 @@ mod engine;
 mod find;
 mod pattern;
 mod results;
+mod scalar;
 mod session;
-mod value;
 
 pub use comparison::Comparison;
 pub use engine::{ScanOptions, ScanStatistics};
 pub use find::{PatternMatch, PatternScan, find_patterns};
+pub use memforge_core::{MemoryDataType, Value};
 pub use pattern::Pattern;
 pub use session::{ScanQuery, ScanResult, ScanSession};
-pub use value::{MemoryDataType, Value};

@@ -14,6 +14,7 @@ mod platform;
 mod process;
 pub mod reading;
 mod region;
+mod value;
 
 pub use address::{AddressRange, MemoryAddress, PointerWidth};
 pub use capability::{Capability, PlatformCapabilities, Support};
@@ -26,3 +27,4 @@ pub use process::{
 pub use region::{
     MemoryPermissions, MemoryRegion, MemoryState, MemoryType, RegionChanges, RegionFilter,
 };
+pub use value::{MemoryDataType, Value};

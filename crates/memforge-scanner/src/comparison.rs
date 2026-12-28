@@ -5,7 +5,8 @@ use std::fmt;
 use memforge_core::{Error, Result};
 
 use crate::pattern::Pattern;
-use crate::value::{MemoryDataType, Scalar, Value};
+use crate::scalar::Scalar;
+use memforge_core::{MemoryDataType, Value};
 
 /// The condition a value has to meet.
 ///
