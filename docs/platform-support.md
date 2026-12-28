@@ -76,6 +76,8 @@ a Mac.
   programs with a debugger entitlement. System Integrity Protection and the
   hardened runtime block many targets regardless.
 - The owner and start time of other users' processes are only visible to root.
+- Allocators set aside many gigabytes that are never used. Private regions of 16 MiB or
+  more without any storage are listed as reserved and are not searched.
 - The architecture is read from the program file. For a universal binary it is
   unknown which part is running, so it is reported as unknown.
 

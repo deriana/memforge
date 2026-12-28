@@ -9,14 +9,21 @@ use mach2::port::{MACH_PORT_NULL, mach_port_t};
 use mach2::traps::{mach_task_self, task_for_pid};
 use mach2::vm::{mach_vm_protect, mach_vm_read_overwrite, mach_vm_region, mach_vm_write};
 use mach2::vm_prot::{VM_PROT_EXECUTE, VM_PROT_NONE, VM_PROT_READ, VM_PROT_WRITE};
-use mach2::vm_region::{VM_REGION_BASIC_INFO_64, vm_region_basic_info_64};
+use mach2::vm_region::{
+    SM_EMPTY, VM_REGION_BASIC_INFO_64, VM_REGION_EXTENDED_INFO, vm_region_basic_info_64,
+    vm_region_extended_info,
+};
 use memforge_core::backend::{mark_images, read_by_page};
 use memforge_core::{
-    AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryType, ProcessId,
-    ProcessInfo, ProcessMemory, ProtectableMemory, Result, WritableMemory,
+    AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, MemoryState, MemoryType,
+    ProcessId, ProcessInfo, ProcessMemory, ProtectableMemory, Result, WritableMemory,
 };
 
 use crate::process;
+
+/// Regions of this size or more are checked for storage. Smaller ones are not
+/// worth another call.
+const LARGE_REGION: u64 = 16 << 20;
 
 /// A send right to a task port, released when dropped.
 struct TaskPort(mach_port_t);
@@ -90,6 +97,34 @@ impl MacProcess {
         process::text(&buffer, len)
     }
 
+    /// Whether a private region without a file has never been used. Allocators set
+    /// aside many gigabytes that way, which would take minutes to search.
+    fn is_untouched(&self, range: AddressRange) -> bool {
+        let (mut address, mut size) = (range.start().get(), 0);
+        let mut info = vm_region_extended_info::default();
+        let mut count = vm_region_extended_info::count();
+        let mut object = MACH_PORT_NULL;
+        // SAFETY: all pointers are writable, and `count` states the size of
+        // `info` in the unit that the call expects.
+        let status = unsafe {
+            mach_vm_region(
+                self.task.0,
+                &mut address,
+                &mut size,
+                VM_REGION_EXTENDED_INFO,
+                (&raw mut info).cast(),
+                &mut count,
+                &mut object,
+            )
+        };
+        // The memory may have changed since the region was listed.
+        if status != KERN_SUCCESS || address != range.start().get() || size != range.size() {
+            return false;
+        }
+        let used = u64::from(info.pages_resident) + u64::from(info.pages_swapped_out);
+        info.external_pager == 0 && (info.share_mode == SM_EMPTY || used == 0)
+    }
+
     fn read_all(&self, address: MemoryAddress, buffer: &mut [u8]) -> bool {
         let mut read = 0;
         // SAFETY: `buffer` is writable for its length. The address is only
@@ -147,7 +182,16 @@ impl ProcessMemory for MacProcess {
             let range = AddressRange::new(MemoryAddress::new(address), size)?;
             let backing = self.mapped_file(address);
             let shared = shared != 0;
+            let is_reserved = backing.is_none()
+                && !shared
+                && range.size() >= LARGE_REGION
+                && self.is_untouched(range);
             regions.push(MemoryRegion {
+                state: if is_reserved {
+                    MemoryState::Reserved
+                } else {
+                    MemoryState::Committed
+                },
                 memory_type: if backing.is_some() || shared {
                     MemoryType::Mapped
                 } else {
