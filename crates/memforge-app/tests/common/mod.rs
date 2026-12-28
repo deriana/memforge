@@ -6,8 +6,8 @@ mod process;
 use std::sync::{Arc, Mutex};
 
 use memforge_core::{
-    Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId, ProcessInfo,
-    ProcessMemory, Result, WritableMemory,
+    AddressRange, Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId,
+    ProcessInfo, ProcessMemory, Result, WritableMemory,
 };
 pub use process::FakeProcess;
 
@@ -62,8 +62,13 @@ impl ProcessMemory for Attached {
 
 impl WritableMemory for Attached {
     fn write(&self, address: MemoryAddress, data: &[u8]) -> Result<usize> {
-        self.0.write(address.get(), data);
-        Ok(data.len())
+        match self.0.write_mapped(address.get(), data) {
+            0 if !data.is_empty() => Err(Error::Unwritable {
+                range: AddressRange::new(address, data.len() as u64)?,
+                reason: "it is not mapped".into(),
+            }),
+            written => Ok(written),
+        }
     }
 }
 

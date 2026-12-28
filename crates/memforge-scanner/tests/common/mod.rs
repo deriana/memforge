@@ -44,15 +44,24 @@ impl FakeProcess {
     }
 
     pub fn write(&self, address: u64, bytes: &[u8]) {
+        let written = self.write_mapped(address, bytes);
+        assert_eq!(written, bytes.len(), "write to unmapped memory");
+    }
+
+    /// Writes up to the first byte that is not mapped.
+    pub fn write_mapped(&self, address: u64, bytes: &[u8]) -> usize {
+        let mut segments = self.segments.write().unwrap();
         for (index, byte) in bytes.iter().enumerate() {
             let address = address + index as u64;
-            let mut segments = self.segments.write().unwrap();
-            let (base, data) = segments
+            let segment = segments
                 .iter_mut()
-                .find(|(base, data)| (*base..*base + data.len() as u64).contains(&address))
-                .expect("write to unmapped memory");
+                .find(|(base, data)| (*base..*base + data.len() as u64).contains(&address));
+            let Some((base, data)) = segment else {
+                return index;
+            };
             data[(address - *base) as usize] = *byte;
         }
+        bytes.len()
     }
 
     pub fn unmap(&self, address: u64) {

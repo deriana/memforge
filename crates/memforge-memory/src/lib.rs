@@ -73,6 +73,19 @@ pub fn write(
     bytes: &[u8],
     options: &WriteOptions,
 ) -> Result<WriteReport> {
+    write_within(memory, &memory.regions()?, address, bytes, options)
+}
+
+/// Like [`write()`], with a list of regions that the caller obtained a moment
+/// ago. This is for frequent writes, as listing the regions takes far longer
+/// than writing a value.
+pub fn write_within(
+    memory: &dyn WritableMemory,
+    regions: &[MemoryRegion],
+    address: MemoryAddress,
+    bytes: &[u8],
+    options: &WriteOptions,
+) -> Result<WriteReport> {
     if bytes.len() > MAX_BYTES {
         return Err(Error::LimitExceeded(format!(
             "at most {MAX_BYTES} bytes can be changed at once"
@@ -80,7 +93,7 @@ pub fn write(
     }
     // Fails if the range is empty or leaves the address space.
     let range = AddressRange::new(address, bytes.len() as u64)?;
-    check_regions(&memory.regions()?, range, options.allow_shared)?;
+    check(regions, range, options.allow_shared)?;
 
     let previous = read_exactly(memory, range)?;
     if let Some(expected) = &options.expected
@@ -122,7 +135,9 @@ fn refused(range: AddressRange, reason: &str) -> Error {
 }
 
 /// Checks that `range` is covered completely by regions that may be written.
-fn check_regions(regions: &[MemoryRegion], range: AddressRange, allow_shared: bool) -> Result<()> {
+///
+/// See [`WriteOptions::allow_shared`] for the last parameter.
+pub fn check(regions: &[MemoryRegion], range: AddressRange, allow_shared: bool) -> Result<()> {
     let mut next = range.start();
     while next < range.end() {
         let Some(region) = regions.iter().find(|region| region.range.contains(next)) else {

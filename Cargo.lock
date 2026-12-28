@@ -737,6 +737,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "memforge-freeze"
+version = "0.1.0"
+dependencies = [
+ "memforge-core",
+ "memforge-memory",
+ "tracing",
+]
+
+[[package]]
 name = "memforge-integration-tests"
 version = "0.1.0"
 dependencies = [
