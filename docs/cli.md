@@ -29,6 +29,13 @@ Region filters such as `--writable`, `--private`, `--protection r--` and
 `--region <TEXT>` work for `memory regions`, `scan` and `snapshot create`. If
 several are given, a region has to meet all of them.
 
+## Addresses
+
+An address is decimal, or hexadecimal with `0x`. The `memory` commands also take
+a [pointer path](pointer-scanning.md#paths) such as `game.exe+0x1a40,0x10`, which
+is followed once when the command starts. Such a path often keeps working after
+the program was started again.
+
 ## Finding a value
 
 ```sh
@@ -87,6 +94,15 @@ you press Ctrl+C or the process exits. `--interval` sets the time between two
 looks in milliseconds, from 10 to 3600000. The other options are the ones of
 `memory write`, apart from `--expect`.
 
+`--also` freezes further values, and can be repeated:
+
+```sh
+memforge memory freeze 1234 0x7ff61a2b3c40 9999 --also 0x7ff61a2b3c44:f32=100
+```
+
+Without a type of its own, such a value has the one of `--type`. If one of the
+values cannot be frozen, none of them is.
+
 If a write fails, the reason is shown once and MemForge tries again. See the
 [freeze engine](freeze-engine.md) for the details.
 
@@ -98,7 +114,7 @@ memforge memory watch 1234 health=0x7ff61a2b3c40 0x7ff61a2b3c44:f32
 
 This shows the values, and then every change with its time in UTC until you press
 Ctrl+C or the process exits. Nothing is written. An address can have a name in
-front of it and a type behind it. `--type` sets the type of all others, and
+front of it and a type behind it, also if it is a pointer path. `--type` sets the type of all others, and
 `--length` how many bytes the type `bytes` has.
 
 MemForge looks at the values every 250 milliseconds, or as often as `--interval`
@@ -128,6 +144,8 @@ shows the paths that lead nowhere, and why.
 - If there are none, try a higher `--depth`, or `--all-memory` to include
   pointers that the process cannot write.
 - A snapshot file can take the place of the pid.
+- Once you know a good path, you can use it in place of the address, as in
+  `memforge memory write 5678 game.exe+0x1a40,0x10,0x8 9999`.
 
 [Pointer scanning](pointer-scanning.md) explains how the search works and what it
 misses.

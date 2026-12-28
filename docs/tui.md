@@ -26,14 +26,25 @@ it. `s` changes the order and `r` reads the list again. The ACCESS column says
 because security software can take that for an attack.
 
 **Memory.** The regions of the attached process. `r`, `w`, `x`, `p` and `m` show
-only readable, writable, executable, private or module regions. `Enter` shows
-the bytes at the start of a region, with `??` for the ones that cannot be read.
-While the process is being watched, the list follows its changes.
+only readable, writable, executable, private or module regions, and `o` only
+those with the same protection as the selected one. `Enter` opens the editor at
+the start of a region, and `g` at an address or a
+[pointer path](pointer-scanning.md#paths) such as `game.exe+0x1a40,0x10`. While the process is being watched, the list follows its changes.
 
 `c` changes the protection of the selected region, after you have confirmed it.
 The list then shows both, such as `r-- was rw-`. `u` restores it, and so do
 detaching and quitting. The [command line guide](cli.md#changing-the-protection)
 lists what is not possible.
+
+**Editor.** It covers the memory screen until you press `Esc`, and `Enter` opens it
+from the other screens as well. The arrows move over the bytes, where `??` stands
+for the ones that cannot be read. Above them are the value under the cursor, what
+it would be as another type, and whether you or the process changed it. This value
+is always up to date; `r` reads the bytes around it again. `t` and `T` choose the
+type. With the type `bytes`, 16 bytes are shown and you can write as many as you
+type. `w` changes the value and `f` freezes it, after you have confirmed it. `m`
+adds it to the monitor, `p` looks for pointer paths to it, and `g` goes to another
+place.
 
 **Scanner.** `t` chooses the type and `e` the [condition](cli.md#finding-a-value).
 `Enter` starts the scan. Every further scan narrows the results down until `n`
@@ -52,13 +63,15 @@ milliseconds, and `d` lets the value go. Detaching ends all of them. The
 you detach. After the program was started again, attach to it and press `r` to
 follow them. `k` keeps only the paths with the same target as the selected one.
 `s` saves the list in the folder for snapshots, under the name of the program, and
-`l` loads it. `Enter` shows the bytes at the target. The search uses the default
-[limits](pointer-scanning.md#limits); the command line can change them.
+`l` loads it. `Enter` opens the editor at the target. The
+[limits](pointer-scanning.md#limits) of the search are on the settings screen, and
+the command line has more of them.
 
 **Monitor.** Watched values with the current and the previous one, how often they
 changed and when. Below the list are the latest changes of the selected value,
-up to 100 of which are remembered, and when it was last read. `a` adds an address,
-with a type such as `0x7ff61a2b3c40 f32` or else the one of the scanner. `n` gives
+up to 100 of which are remembered, and when it was last read. `a` adds an address
+or a pointer path, with a type such as `0x7ff61a2b3c40 f32` or else the one of the
+scanner. `n` gives
 the value a name, `g` puts it in a group, `i` changes the interval in milliseconds
 and `d` removes it. Detaching removes all of them. The times are in UTC.
 
@@ -68,7 +81,7 @@ snapshots, press `b` on the older one and `d` on the newer one.
 
 **Capabilities.** What MemForge can do on this system.
 
-**Settings.** They last until MemForge is closed. By default only writable
+**Settings.** `Space` and the arrows change them. They last until MemForge is closed. By default only writable
 memory is scanned, because values that change are stored there. A change of the
 watch setting applies the next time you attach. Colors can also be turned off
 with the environment variable `NO_COLOR`; nothing is shown by color alone.

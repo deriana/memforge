@@ -37,6 +37,11 @@ Planned as version 0.1.0.
   on the pointer screen of the terminal interface.
 - `memforge-monitor`: values can be watched as they change, with
   `memforge memory watch` or on the monitor screen of the terminal interface.
+- A memory editor in the terminal interface, with bytes, typed values and the
+  current state of the selected one.
+- Pointer paths can take the place of an address in the `memory` commands, the
+  editor and the monitor.
+- `memforge memory freeze --also` keeps several values at once.
 - Regions show their initial protection and copy-on-write on Windows, and can be
   filtered by an exact protection.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

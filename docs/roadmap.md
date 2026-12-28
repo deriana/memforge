@@ -10,26 +10,29 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 1 | Repository foundation | Done, except a first CI run |
 | 2 | Core and backends | Windows and Linux done, macOS untested |
 | 3 | Scanner | Done, some options are missing |
-| 4 | Memory editor | Done in the CLI, basic in the TUI |
+| 4 | Memory editor | Done, pointer-sized values are missing |
 | 5 | Freeze engine | Done |
 | 6 | Protection manager | Done, not possible on Linux |
 | 7 | Pointer scanner | Done |
 | 8 | Snapshots and monitor | Done |
-| 9 | CLI and TUI | **Next**, some parts are missing |
-| 10 | Optimization and release | Not started for this version |
+| 9 | CLI and TUI | Done |
+| 10 | Optimization and release | **Next** |
 
-## Next: phase 9
+## Next: phase 10
 
-1. An editor screen in the TUI that works without a scan.
-2. A filter for an exact protection and limits for the pointer scan in the TUI.
-3. Pointer paths in place of an address for writing, freezing and watching.
-4. Several frozen values at once in the CLI.
+1. The gaps in the scanner listed below.
+2. Benchmarks for writing and freezing, and scans of a large program.
+3. A security audit of all `unsafe` code and all untrusted input.
+4. A check of the documentation against the program.
+5. The steps [before a release](#before-a-release). They need the repository to be
+   pushed.
 
 ## Gaps in finished phases
 
 - Scanner: pointer-sized integers, increased by and decreased by, a tolerance
   for floats, saving and loading results.
-- The interfaces lack what is listed under phase 9.
+- A pointer path is followed once at the start. If the program moves the value
+  later, freezing and watching stay at the old address.
 
 ## After the PRD
 
