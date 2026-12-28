@@ -1,0 +1,14 @@
+[package]
+name = "memforge-monitor"
+description = "Follows values in process memory as they change for MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memforge-core.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

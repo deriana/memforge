@@ -777,6 +777,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "memforge-monitor"
+version = "0.1.0"
+dependencies = [
+ "memforge-core",
+ "tracing",
+]
+
+[[package]]
 name = "memforge-platform"
 version = "0.1.0"
 dependencies = [
