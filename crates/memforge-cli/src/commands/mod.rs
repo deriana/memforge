@@ -7,6 +7,7 @@ mod process;
 mod protect;
 mod scan;
 mod snapshot;
+mod watch;
 
 use std::io::{IsTerminal, Write};
 

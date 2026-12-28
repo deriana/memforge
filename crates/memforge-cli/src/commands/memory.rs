@@ -5,7 +5,7 @@ use memforge_core::{
 use memforge_memory::{Verification, WriteOptions, write};
 use serde_json::json;
 
-use super::{confirm, freeze, optional, protect, region_table};
+use super::{confirm, freeze, optional, protect, region_table, watch};
 use crate::args::{MemoryCommand, ValueArguments, WriteArguments};
 use crate::json;
 use crate::output::Output;
@@ -30,6 +30,7 @@ pub fn run(command: MemoryCommand, platform: &dyn Platform, output: &mut Output)
         } => read(pid, address, length, platform, output),
         MemoryCommand::Write(arguments) => change(&arguments, platform, output),
         MemoryCommand::Freeze(arguments) => freeze::run(&arguments, platform, output),
+        MemoryCommand::Watch(arguments) => watch::run(&arguments, platform, output),
         MemoryCommand::Protect(arguments) => protect::run(&arguments, platform, output),
     }
 }

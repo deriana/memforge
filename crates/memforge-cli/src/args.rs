@@ -122,6 +122,11 @@ pub enum MemoryCommand {
     /// Writes the value again whenever the process has changed it, until you
     /// press Ctrl+C or the process exits.
     Freeze(FreezeArguments),
+    /// Report when values in memory change
+    ///
+    /// Shows the values, and each change until you press Ctrl+C or the process
+    /// exits. A change that is undone before the next look is not noticed.
+    Watch(WatchArguments),
     /// Change how memory may be used
     ///
     /// The protection is restored when you press Ctrl+C, unless --keep is
@@ -146,6 +151,34 @@ pub struct FreezeArguments {
     /// Time between two looks at the value in milliseconds
     #[arg(long, value_name = "MS", default_value_t = 100)]
     pub interval: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct WatchArguments {
+    /// Id of the process
+    #[arg(value_parser = parse_pid)]
+    pub pid: ProcessId,
+    /// What to watch, such as 0x7ff61a2b3c40, 0x7ff61a2b3c40:f32 or
+    /// health=0x7ff61a2b3c40
+    #[arg(required = true, value_name = "[NAME=]ADDRESS[:TYPE]", value_parser = parse_place)]
+    pub places: Vec<Place>,
+    /// Type of the values without one of their own
+    #[arg(short = 't', long = "type", value_name = "TYPE", default_value = "i32", value_parser = parse_type)]
+    pub data_type: MemoryDataType,
+    /// Number of bytes for the type bytes, at most 256
+    #[arg(long, value_name = "N", default_value_t = 16)]
+    pub length: usize,
+    /// Time between two looks at the values in milliseconds
+    #[arg(long, value_name = "MS", default_value_t = 250)]
+    pub interval: u64,
+}
+
+/// A value to watch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub name: String,
+    pub address: MemoryAddress,
+    pub data_type: Option<MemoryDataType>,
 }
 
 #[derive(Debug, Args)]
@@ -460,6 +493,19 @@ fn parse_address(text: &str) -> Result<MemoryAddress, Error> {
     text.parse()
 }
 
+fn parse_place(text: &str) -> Result<Place, Error> {
+    let (name, place) = text.rsplit_once('=').unwrap_or(("", text));
+    let (address, data_type) = match place.split_once(':') {
+        Some((address, data_type)) => (address, Some(data_type.parse()?)),
+        None => (place, None),
+    };
+    Ok(Place {
+        name: name.into(),
+        address: address.parse()?,
+        data_type,
+    })
+}
+
 fn parse_type(text: &str) -> Result<MemoryDataType, Error> {
     text.parse()
 }
@@ -475,6 +521,22 @@ fn parse_pattern(text: &str) -> Result<Pattern, Error> {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+    use memforge_core::{MemoryAddress, MemoryDataType};
+
+    use super::parse_place;
+
+    #[test]
+    fn places_can_have_names_and_types() {
+        let place = parse_place("a=b=0x10:f32").unwrap();
+        assert_eq!(place.name, "a=b");
+        assert_eq!(place.address, MemoryAddress::new(0x10));
+        assert_eq!(place.data_type, Some(MemoryDataType::F32));
+        let place = parse_place("16").unwrap();
+        assert_eq!((place.name.as_str(), place.data_type), ("", None));
+        for wrong in ["", "x=", "0x10:", "0x10:int", ":i32"] {
+            assert!(parse_place(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn arguments_are_consistent() {

@@ -17,6 +17,7 @@ memforge-app.workspace = true
 memforge-core.workspace = true
 memforge-freeze.workspace = true
 memforge-memory.workspace = true
+memforge-monitor.workspace = true
 memforge-platform.workspace = true
 memforge-pointer.workspace = true
 memforge-protection.workspace = true

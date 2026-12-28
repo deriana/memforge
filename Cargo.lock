@@ -722,6 +722,7 @@ dependencies = [
  "memforge-core",
  "memforge-freeze",
  "memforge-memory",
+ "memforge-monitor",
  "memforge-platform",
  "memforge-pointer",
  "memforge-protection",

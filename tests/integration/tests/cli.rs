@@ -154,6 +154,62 @@ fn a_frozen_value_is_kept_until_the_process_exits() {
     assert!(child.0.wait().unwrap().success());
 }
 
+#[test]
+fn watched_values_are_reported_until_the_process_exits() {
+    let mut fixture = Fixture::start();
+    fixture.write(100, &128i32.to_ne_bytes());
+    let pid = fixture.pid().to_string();
+    let address = fixture.buffer.checked_add(100).unwrap().to_string();
+    let watch = ["memory", "watch", &pid];
+    let refused = failure(&[&watch[..], &[&address, "--interval", "1"]].concat());
+    assert_eq!(refused, (2, "invalid_input".into()));
+
+    let child = Command::new(program())
+        .arg("--json")
+        .args(watch)
+        .args([&format!("health={address}"), "0x10:f32", "--interval", "10"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = Guard(child);
+    let lines = std::io::BufRead::lines(std::io::BufReader::new(child.0.stdout.take().unwrap()));
+    let mut news = lines.map(|line| {
+        let line: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
+        assert_eq!(line["kind"], "memory_watch");
+        line["data"].clone()
+    });
+    let first = [news.next().unwrap(), news.next().unwrap()];
+    let health = first
+        .iter()
+        .find(|entry| entry["name"] == "health")
+        .unwrap();
+    assert_eq!(
+        (&health["event"], &health["value"]),
+        (&"value".into(), &"128".into())
+    );
+    let other = first.iter().find(|entry| entry["name"] == "").unwrap();
+    assert_eq!(
+        (&other["event"], &other["type"]),
+        (&"unreadable".into(), &"f32".into())
+    );
+
+    fixture.write(100, &100i32.to_ne_bytes());
+    let change = news.next().unwrap();
+    assert_eq!(change["event"], "changed");
+    assert_eq!(
+        (&change["previous"], &change["value"]),
+        (&"128".into(), &"100".into())
+    );
+    fixture.stop();
+    let last: Vec<_> = news.collect();
+    assert_eq!(last.len(), 2, "{last:?}");
+    assert!(
+        last.iter().all(|entry| entry["event"] == "exited"),
+        "{last:?}"
+    );
+    assert!(child.0.wait().unwrap().success());
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn protection_cannot_be_changed_on_linux() {
