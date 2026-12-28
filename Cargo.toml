@@ -29,6 +29,7 @@ memforge-tui = { path = "crates/memforge-tui" }
 clap = { version = "4", features = ["derive"] }
 criterion = { version = "0.7", default-features = false }
 ctrlc = "3"
+eframe = { version = "0.33", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 libc = "0.2"
 lz4_flex = { version = "1", default-features = false, features = ["std"] }
 mach2 = "0.8"

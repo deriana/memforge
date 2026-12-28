@@ -1,0 +1,24 @@
+[package]
+name = "memforge-gui"
+description = "Window for MemForge, a process memory scanner and editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "memforge-gui"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+memforge-app.workspace = true
+memforge-core.workspace = true
+memforge-freeze.workspace = true
+memforge-memory.workspace = true
+memforge-monitor.workspace = true
+memforge-platform.workspace = true
+memforge-scanner.workspace = true
+
+[lints]
+workspace = true
