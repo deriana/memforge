@@ -7,7 +7,7 @@ Compares the code with the [PRD](PRD.md), version 2.0. Statuses:
 - **In progress**: a part is missing.
 - **Pending**: there is no code yet.
 
-macOS has never been run, so nothing is verified there. See
+The same tests pass in CI on ARM64 and on macOS, there as root. See
 [platform support](platform-support.md).
 
 ## Process management (3.1)
@@ -135,7 +135,7 @@ macOS has never been run, so nothing is verified there. See
 | Benchmarks for scanning, writing, freezing, pointers and snapshots | Done on one Windows machine, see [performance](performance.md) |
 | Security and stability | Done, see the [security audit](security-audit.md) |
 | Required documents | Done |
-| Tests on macOS and ARM64 | Implemented in CI, not run |
+| Tests on macOS and ARM64 | Verified in CI |
 | Release archives | Implemented as a workflow, not run |
 
 ## Platforms (2, 5)
@@ -144,7 +144,7 @@ macOS has never been run, so nothing is verified there. See
 |---|---|
 | Windows x86_64 | Verified |
 | Linux x86_64 | Verified |
-| Windows ARM64, Linux ARM64 | Implemented, not run |
-| macOS | Implemented, not run |
+| Windows ARM64, Linux ARM64 | Verified in CI |
+| macOS | Verified in CI, as root |
 | BSD | Pending, see [ADR 0004](adr/0004-no-bsd-backend-yet.md) |
-| CI on all platforms | Implemented, not run |
+| CI on all platforms | Verified, except for BSD and Android, which are only compiled |

@@ -23,8 +23,8 @@ block has a comment that explains why it is sound, which the linter enforces.
   system reports is checked before it is used.
 - Handles and ports are released exactly once, by the value that owns them.
 
-No unsound block was found. The code for macOS was only read, because it has never
-run.
+No unsound block was found. The code for macOS was only read, because it had
+not run by then. Its tests have passed since.
 
 ## Findings
 

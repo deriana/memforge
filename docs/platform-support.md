@@ -10,14 +10,15 @@ integration tests there. Compiling is not enough.
 | Windows 11 x86_64 | yes | **yes**, with a 64-bit and a 32-bit target |
 | Linux x86_64 | yes | **yes**, on Arch Linux under WSL 2 |
 | Windows 10 | same as Windows 11 | no |
-| Windows ARM64 | same as x86_64 | no, only compiled |
-| Linux ARM64 | same as x86_64 | no |
-| macOS, Intel and Apple Silicon | yes | **no, only compiled** |
+| Windows ARM64 | same as x86_64 | **yes**, in CI |
+| Linux ARM64 | same as x86_64 | **yes**, in CI |
+| macOS 15 on Intel, macOS 26 on Apple Silicon | yes | **yes**, in CI and only as root |
 | Android ARM64 | the Linux backend | no, only compiled |
 | FreeBSD, OpenBSD, NetBSD | none | reports every operation as unsupported |
 
-CI is set up to test Windows, Linux and macOS on x86_64 and ARM64, but it has
-not run yet.
+CI tests Windows, Linux and macOS on x86_64 and ARM64 after every push. The tests
+only use small programs of this project, so other programs can still behave
+differently.
 
 ## What each backend uses
 
@@ -69,8 +70,8 @@ cargo run -p memforge-platform --example inspect -- <PID>  # regions of one proc
 
 ## macOS
 
-This section describes the intended behaviour. None of it has been confirmed on
-a Mac.
+The integration tests pass as root on the Macs of GitHub. Without root, and with
+programs that were not written for the tests, nothing has been tried.
 
 - Regions and reading need the target's task port. macOS gives it to root and to
   programs with a debugger entitlement. System Integrity Protection and the

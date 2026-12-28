@@ -13,7 +13,7 @@ Planned as version 0.1.0.
   identity that survives pid reuse, memory regions and filters, platform
   capabilities, shared errors and the backend contract.
 - Backends for Windows and Linux: process listing, memory regions and reading.
-- A backend for macOS, which has not been tested yet.
+- A backend for macOS, which was only tested as root.
 - Explicit errors on systems without a backend.
 - `memforge-scanner`: scans for typed values that are narrowed down step by
   step, and search for byte patterns with wildcards. Scans run in parallel,

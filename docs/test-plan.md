@@ -48,11 +48,11 @@ Use a program that you own and that runs offline, and save its data first.
 
 ## 5. Other systems (required for a release)
 
-- [ ] CI passes on Windows, Linux and macOS
+- [x] CI passes on Windows, Linux and macOS
 - [ ] The audit workflow finds no vulnerability
 - [ ] The release workflow creates a draft, and its archive for Windows runs on a
       computer without Rust
-- [ ] Attaching to a program on a real Mac, or macOS stays marked as untested
+- [ ] Attaching to a program on a real Mac, or macOS stays marked as only tested in CI
 
 ## 6. Good to have
 

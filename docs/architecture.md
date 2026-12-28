@@ -11,7 +11,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 |---|---|---|
 | `memforge-core` | Domain model and backend contract | 2, done |
 | `memforge-platform` | Selects the backend for the current OS | 3, done |
-| `memforge-platform-*` | One backend per OS; the only place for FFI | 3, macOS untested |
+| `memforge-platform-*` | One backend per OS; the only place for FFI | 3, done |
 | `memforge-scanner` | Typed and pattern scans | 4, done |
 | `memforge-snapshot` | Snapshot format and comparison | 5, done |
 | `memforge-memory` | Checked changes to memory | Phase 4 of version 2, done |

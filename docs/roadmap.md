@@ -7,8 +7,8 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Research and architecture | Done |
-| 1 | Repository foundation | Done, except a first CI run |
-| 2 | Core and backends | Windows and Linux done, macOS untested |
+| 1 | Repository foundation | Done |
+| 2 | Core and backends | Done |
 | 3 | Scanner | Done |
 | 4 | Memory editor | Done |
 | 5 | Freeze engine | Done |
@@ -16,14 +16,12 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 | 7 | Pointer scanner | Done |
 | 8 | Snapshots and monitor | Done |
 | 9 | CLI and TUI | Done |
-| 10 | Optimization and release | Done, except what needs a push |
+| 10 | Optimization and release | Done, except the release itself |
 
 ## Next
 
 The [test plan](test-plan.md) with a real program, and then the steps
-[before a release](#before-a-release), which need the repository to be
-pushed. Version 1.0 also requires macOS to be tested, so the first release is
-0.1.0.
+[before a release](#before-a-release). The first release is 0.1.0.
 
 ## Gaps in finished phases
 
@@ -41,8 +39,8 @@ pushed. Version 1.0 also requires macOS to be tested, so the first release is
 
 ## Open points
 
-- **The macOS backend has never run.** It compiles, but it needs a Mac or a CI
-  runner before it can be called supported.
+- **macOS was only tested in CI**, as root and with programs of this project. Nobody
+  has used it on a Mac yet.
 - **The release workflow has never run**, because there is no version tag yet.
 - **BSD has no backend**, as decided in
   [ADR 0004](adr/0004-no-bsd-backend-yet.md). Android compiles but is untested.
@@ -61,7 +59,7 @@ uses older types. The finished crates replaced it, so it can be deleted.
 ## Before a release
 
 1. Go through the required parts of the [test plan](test-plan.md).
-2. Let CI pass, above all on macOS.
+2. Let CI pass for the commit of the release.
 3. Update [platform support](platform-support.md) with the results.
 4. Set the date in the [changelog](../CHANGELOG.md) and the supported version in
    the [security policy](../SECURITY.md).

@@ -3,7 +3,7 @@
 A cross-platform process memory scanner, inspector and editor written in Rust, for debugging and for learning how operating systems manage memory.
 
 > **Status: early development.** The `memforge` program works on Windows and
-> Linux. The macOS backend is written but untested. See the
+> Linux. On macOS it passes the tests as root, but nobody has used it there yet. See the
 > [roadmap](docs/roadmap.md) for what is done and what comes next.
 
 ## Goals
