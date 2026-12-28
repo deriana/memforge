@@ -15,13 +15,17 @@ memforge-platform-linux = { path = "crates/memforge-platform-linux" }
 memforge-platform-macos = { path = "crates/memforge-platform-macos" }
 memforge-platform-windows = { path = "crates/memforge-platform-windows" }
 memforge-scanner = { path = "crates/memforge-scanner" }
+memforge-snapshot = { path = "crates/memforge-snapshot" }
 
 criterion = { version = "0.7", default-features = false }
 libc = "0.2"
+lz4_flex = { version = "1", default-features = false, features = ["std"] }
 mach2 = "0.8"
 memchr = "2"
 proptest = { version = "1", default-features = false, features = ["std"] }
 rayon = "1"
+sha2 = { version = "0.11", default-features = false }
+tempfile = "3"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 windows-sys = "0.101"

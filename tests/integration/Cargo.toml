@@ -25,7 +25,9 @@ criterion.workspace = true
 memforge-core.workspace = true
 memforge-platform.workspace = true
 memforge-scanner.workspace = true
+memforge-snapshot.workspace = true
 rayon.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

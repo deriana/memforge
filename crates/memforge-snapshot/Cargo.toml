@@ -1,0 +1,27 @@
+[package]
+name = "memforge-snapshot"
+description = "Snapshot files of process memory and their comparison for MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+lz4_flex.workspace = true
+memforge-core.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "snapshot"
+harness = false
+
+[lints]
+workspace = true
