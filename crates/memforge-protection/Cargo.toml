@@ -1,0 +1,14 @@
+[package]
+name = "memforge-protection"
+description = "Changes the protection of process memory for MemForge and restores it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memforge-core.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

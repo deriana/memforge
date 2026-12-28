@@ -18,6 +18,7 @@ memforge-platform = { path = "crates/memforge-platform" }
 memforge-platform-linux = { path = "crates/memforge-platform-linux" }
 memforge-platform-macos = { path = "crates/memforge-platform-macos" }
 memforge-platform-windows = { path = "crates/memforge-platform-windows" }
+memforge-protection = { path = "crates/memforge-protection" }
 memforge-scanner = { path = "crates/memforge-scanner" }
 memforge-snapshot = { path = "crates/memforge-snapshot" }
 memforge-tui = { path = "crates/memforge-tui" }

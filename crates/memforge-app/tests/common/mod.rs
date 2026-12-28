@@ -6,8 +6,9 @@ mod process;
 use std::sync::{Arc, Mutex};
 
 use memforge_core::{
-    AddressRange, Error, MemoryAddress, MemoryRegion, Platform, PlatformCapabilities, ProcessId,
-    ProcessInfo, ProcessMemory, Result, WritableMemory,
+    AddressRange, Error, MemoryAddress, MemoryPermissions, MemoryRegion, Platform,
+    PlatformCapabilities, ProcessId, ProcessInfo, ProcessMemory, ProtectableMemory, Result,
+    WritableMemory,
 };
 pub use process::FakeProcess;
 
@@ -72,6 +73,16 @@ impl WritableMemory for Attached {
     }
 }
 
+impl ProtectableMemory for Attached {
+    fn page_size(&self) -> u64 {
+        0x1000
+    }
+
+    fn protect(&self, range: AddressRange, permissions: MemoryPermissions) -> Result<()> {
+        self.0.protect(range, permissions)
+    }
+}
+
 impl Platform for FakePlatform {
     fn capabilities(&self) -> PlatformCapabilities {
         PlatformCapabilities::new("fake")
@@ -90,6 +101,10 @@ impl Platform for FakePlatform {
     }
 
     fn attach(&self, pid: ProcessId) -> Result<Box<dyn ProcessMemory>> {
+        Ok(Box::new(self.find(pid)?))
+    }
+
+    fn attach_protectable(&self, pid: ProcessId) -> Result<Box<dyn ProtectableMemory>> {
         Ok(Box::new(self.find(pid)?))
     }
 

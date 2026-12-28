@@ -1,5 +1,6 @@
 //! An in-memory process for tests and benchmarks.
 
+use std::collections::BTreeMap;
 use std::sync::RwLock;
 use std::time::Duration;
 
@@ -8,11 +9,17 @@ use memforge_core::{
     ProcessMemory, Result,
 };
 
+const PAGE: u64 = 0x1000;
+
 pub struct FakeProcess {
     info: ProcessInfo,
     segments: RwLock<Vec<(u64, Vec<u8>)>>,
     exited: RwLock<bool>,
     delay: RwLock<Duration>,
+    /// By page. All others are readable and writable.
+    protection: RwLock<BTreeMap<u64, MemoryPermissions>>,
+    /// A page whose protection cannot be changed.
+    locked: RwLock<Option<u64>>,
 }
 
 #[allow(dead_code)] // each test and benchmark uses a part of it
@@ -30,6 +37,8 @@ impl FakeProcess {
             segments: RwLock::default(),
             exited: RwLock::default(),
             delay: RwLock::default(),
+            protection: RwLock::default(),
+            locked: RwLock::default(),
         }
     }
 
@@ -71,6 +80,35 @@ impl FakeProcess {
             .retain(|(base, _)| *base != address);
     }
 
+    /// Changes whole pages, like the process itself would.
+    pub fn set_protection(&self, range: AddressRange, permissions: MemoryPermissions) {
+        let mut protection = self.protection.write().unwrap();
+        for page in range.start().get() / PAGE..range.end().get().div_ceil(PAGE) {
+            protection.insert(page * PAGE, permissions);
+        }
+    }
+
+    pub fn lock_protection(&self, page: u64) {
+        *self.locked.write().unwrap() = Some(page);
+    }
+
+    pub fn unlock_protection(&self) {
+        *self.locked.write().unwrap() = None;
+    }
+
+    /// Changes the protection for another process.
+    pub fn protect(&self, range: AddressRange, permissions: MemoryPermissions) -> Result<()> {
+        let locked = *self.locked.read().unwrap();
+        if locked.is_some_and(|page| range.contains(MemoryAddress::new(page))) {
+            return Err(Error::ProtectionUnchanged {
+                range,
+                reason: "it is locked".into(),
+            });
+        }
+        self.set_protection(range, permissions);
+        Ok(())
+    }
+
     /// Makes every read take at least this long.
     pub fn slow_down(&self, delay: Duration) {
         *self.delay.write().unwrap() = delay;
@@ -87,15 +125,30 @@ impl ProcessMemory for FakeProcess {
     }
 
     fn regions(&self) -> Result<Vec<MemoryRegion>> {
-        self.segments
-            .read()
-            .unwrap()
-            .iter()
-            .map(|(base, data)| {
-                let range = AddressRange::new(MemoryAddress::new(*base), data.len() as u64)?;
-                Ok(MemoryRegion::new(range, MemoryPermissions::READ_WRITE))
-            })
-            .collect()
+        let protection = self.protection.read().unwrap();
+        let mut regions: Vec<MemoryRegion> = Vec::new();
+        for (base, data) in self.segments.read().unwrap().iter() {
+            let end = base + data.len() as u64;
+            let mut start = *base;
+            while start < end {
+                // Up to the next page with a protection of its own.
+                let page = start / PAGE * PAGE;
+                let own = protection.get(&page).copied();
+                let next = match own {
+                    Some(_) => page + PAGE,
+                    None => protection
+                        .range(page..)
+                        .next()
+                        .map_or(end, |(page, _)| *page),
+                };
+                let next = next.min(end);
+                let range = AddressRange::new(MemoryAddress::new(start), next - start)?;
+                let permissions = own.unwrap_or(MemoryPermissions::READ_WRITE);
+                regions.push(MemoryRegion::new(range, permissions));
+                start = next;
+            }
+        }
+        Ok(regions)
     }
 
     fn read(&self, address: MemoryAddress, buffer: &mut [u8]) -> Result<usize> {
