@@ -3,8 +3,8 @@
 use std::io::Read;
 use std::path::Path;
 
-use memforge_core::{Control, Error, Platform, ProcessId, ProcessMemory, Result};
-use memforge_pointer::{Layout, PointerPath, read_paths, write_paths};
+use memforge_core::{Control, Error, MemoryAddress, Platform, ProcessId, ProcessMemory, Result};
+use memforge_pointer::{Base, Layout, PointerPath, read_paths, write_paths};
 use memforge_snapshot::{SnapshotMemory, open_snapshot, write_private_file};
 
 /// Largest list of paths that is read.
@@ -31,6 +31,34 @@ pub fn load_snapshot(
     let memory = SnapshotMemory::load(open_snapshot(path)?, MAX_SNAPSHOT, control)?;
     let layout = Layout::of_part(&memory)?;
     Ok((Box::new(memory), layout))
+}
+
+/// Parses an address, or a pointer path such as `game.exe+0x1a40,0x10`.
+pub fn parse_location(text: &str) -> Result<PointerPath> {
+    let text = text.trim();
+    if text.contains(['+', ',']) {
+        return text.parse();
+    }
+    Ok(PointerPath {
+        base: Base::Address(text.parse()?),
+        offsets: Vec::new(),
+    })
+}
+
+/// The address that a location stands for at the moment.
+pub fn locate(memory: &dyn ProcessMemory, location: &PointerPath) -> Result<MemoryAddress> {
+    // Whether the memory at an address is usable is not decided here.
+    if let (Base::Address(address), []) = (&location.base, location.offsets.as_slice()) {
+        return Ok(*address);
+    }
+    let resolution = Layout::new(memory)?.resolve(memory, location)?;
+    resolution.target().ok_or_else(|| {
+        let reason = resolution.broken.map(|broken| broken.to_string());
+        Error::InvalidInput(format!(
+            "{location} leads nowhere: {}",
+            reason.unwrap_or_default()
+        ))
+    })
 }
 
 /// The name of the list for a program, so that the next run finds it.

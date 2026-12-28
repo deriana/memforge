@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use memforge_app::{parse_range, parse_size};
+use memforge_app::{parse_location, parse_range, parse_size};
 use memforge_core::{
     AddressRange, Error, MemoryAddress, MemoryPermissions, ProcessId, RegionFilter,
 };
@@ -105,9 +105,9 @@ pub enum MemoryCommand {
         /// Id of the process
         #[arg(value_parser = parse_pid)]
         pid: ProcessId,
-        /// Decimal, or hexadecimal with 0x
-        #[arg(value_parser = parse_address)]
-        address: MemoryAddress,
+        /// Address, or pointer path such as game.exe+0x1a40,0x10
+        #[arg(value_parser = parse_location)]
+        address: PointerPath,
         /// Number of bytes, at most 1M
         #[arg(long, default_value = "256", value_parser = parse_size)]
         length: u64,
@@ -148,9 +148,20 @@ pub struct WriteArguments {
 pub struct FreezeArguments {
     #[command(flatten)]
     pub target: ValueArguments,
-    /// Time between two looks at the value in milliseconds
+    /// Freeze another value as well; can be repeated
+    #[arg(long, value_name = "ADDRESS[:TYPE]=VALUE", value_parser = parse_also)]
+    pub also: Vec<Also>,
+    /// Time between two looks at a value in milliseconds
     #[arg(long, value_name = "MS", default_value_t = 100)]
     pub interval: u64,
+}
+
+/// A further value to freeze.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Also {
+    pub address: PointerPath,
+    pub data_type: Option<MemoryDataType>,
+    pub value: String,
 }
 
 #[derive(Debug, Args)]
@@ -160,6 +171,9 @@ pub struct WatchArguments {
     pub pid: ProcessId,
     /// What to watch, such as 0x7ff61a2b3c40, 0x7ff61a2b3c40:f32 or
     /// health=0x7ff61a2b3c40
+    ///
+    /// The address can also be a pointer path, which is followed once at the
+    /// beginning.
     #[arg(required = true, value_name = "[NAME=]ADDRESS[:TYPE]", value_parser = parse_place)]
     pub places: Vec<Place>,
     /// Type of the values without one of their own
@@ -177,7 +191,7 @@ pub struct WatchArguments {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub name: String,
-    pub address: MemoryAddress,
+    pub address: PointerPath,
     pub data_type: Option<MemoryDataType>,
 }
 
@@ -186,9 +200,9 @@ pub struct ProtectArguments {
     /// Id of the process
     #[arg(value_parser = parse_pid)]
     pub pid: ProcessId,
-    /// Decimal, or hexadecimal with 0x
-    #[arg(value_parser = parse_address)]
-    pub address: MemoryAddress,
+    /// Address, or pointer path such as game.exe+0x1a40,0x10
+    #[arg(value_parser = parse_location)]
+    pub address: PointerPath,
     /// The new protection, such as r--, rw- or none
     #[arg(value_parser = parse_permissions, allow_hyphen_values = true)]
     pub protection: MemoryPermissions,
@@ -212,9 +226,9 @@ pub struct ValueArguments {
     /// Id of the process
     #[arg(value_parser = parse_pid)]
     pub pid: ProcessId,
-    /// Decimal, or hexadecimal with 0x
-    #[arg(value_parser = parse_address)]
-    pub address: MemoryAddress,
+    /// Address, or pointer path such as game.exe+0x1a40,0x10
+    #[arg(value_parser = parse_location)]
+    pub address: PointerPath,
     /// New value; for bytes hexadecimal digits such as "48 8B 05"
     #[arg(allow_hyphen_values = true)]
     pub value: String,
@@ -495,14 +509,31 @@ fn parse_address(text: &str) -> Result<MemoryAddress, Error> {
 
 fn parse_place(text: &str) -> Result<Place, Error> {
     let (name, place) = text.rsplit_once('=').unwrap_or(("", text));
-    let (address, data_type) = match place.split_once(':') {
-        Some((address, data_type)) => (address, Some(data_type.parse()?)),
-        None => (place, None),
-    };
+    let (address, data_type) = parse_typed(place)?;
     Ok(Place {
         name: name.into(),
-        address: address.parse()?,
+        address,
         data_type,
+    })
+}
+
+/// Parses `ADDRESS[:TYPE]`.
+fn parse_typed(text: &str) -> Result<(PointerPath, Option<MemoryDataType>), Error> {
+    Ok(match text.rsplit_once(':') {
+        Some((address, data_type)) => (parse_location(address)?, Some(data_type.parse()?)),
+        None => (parse_location(text)?, None),
+    })
+}
+
+fn parse_also(text: &str) -> Result<Also, Error> {
+    let (place, value) = text
+        .rsplit_once('=')
+        .ok_or_else(|| Error::InvalidInput("write it like 0x7ff61a2b3c40:f32=100".into()))?;
+    let (address, data_type) = parse_typed(place)?;
+    Ok(Also {
+        address,
+        data_type,
+        value: value.into(),
     })
 }
 
@@ -521,20 +552,35 @@ fn parse_pattern(text: &str) -> Result<Pattern, Error> {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
-    use memforge_core::{MemoryAddress, MemoryDataType};
+    use memforge_core::MemoryDataType;
 
-    use super::parse_place;
+    use super::{parse_also, parse_place};
 
     #[test]
     fn places_can_have_names_and_types() {
         let place = parse_place("a=b=0x10:f32").unwrap();
         assert_eq!(place.name, "a=b");
-        assert_eq!(place.address, MemoryAddress::new(0x10));
+        assert_eq!(place.address.to_string(), "0x000000000010");
         assert_eq!(place.data_type, Some(MemoryDataType::F32));
         let place = parse_place("16").unwrap();
         assert_eq!((place.name.as_str(), place.data_type), ("", None));
+        let place = parse_place("hp=my game.exe+0x10,0x8:u8").unwrap();
+        assert_eq!(place.address.to_string(), "my game.exe+0x10,0x8");
+        assert_eq!(place.data_type, Some(MemoryDataType::U8));
         for wrong in ["", "x=", "0x10:", "0x10:int", ":i32"] {
             assert!(parse_place(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn further_values_have_an_address_and_a_value() {
+        let also = parse_also("a+0x10,0x8:i8=-5").unwrap();
+        assert_eq!(also.address.to_string(), "a+0x10,0x8");
+        assert_eq!(also.data_type, Some(MemoryDataType::I8));
+        assert_eq!(also.value, "-5");
+        assert_eq!(parse_also("0x10=1").unwrap().data_type, None);
+        for wrong in ["", "0x10", "=1", "0x10:int=1"] {
+            assert!(parse_also(wrong).is_err(), "{wrong}");
         }
     }
 

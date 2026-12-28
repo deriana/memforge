@@ -311,6 +311,70 @@ fn a_value_is_found_again_through_pointers() {
 }
 
 #[test]
+fn a_path_can_take_the_place_of_an_address() {
+    let folder = tempfile::tempdir().unwrap();
+    let list = folder.path().join("list.txt").to_str().unwrap().to_owned();
+    let mut first = Fixture::start();
+    let pid = first.pid().to_string();
+    let target = first.buffer.checked_add(0x40).unwrap().to_string();
+    let scan = ["pointer", "scan", &pid, &target, "--depth", "2"];
+    document(&[&scan[..], &["-o", &list]].concat());
+    first.stop();
+
+    let mut fixture = Fixture::start();
+    let pid = fixture.pid().to_string();
+    let target = fixture.buffer.checked_add(0x40).unwrap().to_string();
+    let kept = document(&["pointer", "check", &pid, &list, "--target", &target]);
+    let path = kept["paths"][0]["path"].as_str().unwrap();
+    let written = document(&["memory", "write", &pid, path, "77", "--yes"]);
+    assert_eq!(written["address"], *target);
+    assert_eq!(fixture.contents(0x40, 4), 77i32.to_ne_bytes());
+    let read = document(&["memory", "read", &pid, path, "--length", "1"]);
+    assert_eq!(read[0]["bytes"], "4d");
+    let nowhere = failure(&["memory", "write", &pid, "none.exe+0x10", "1", "--yes"]);
+    assert_eq!(nowhere, (2, "invalid_input".into()));
+}
+
+#[test]
+fn several_values_are_frozen_at_once() {
+    let mut fixture = Fixture::start();
+    let before = fixture.contents(100, 8);
+    let pid = fixture.pid().to_string();
+    let place = |offset| fixture.buffer.checked_add(offset).unwrap().to_string();
+    let (address, also) = (place(100), format!("{}:u8=200", place(104)));
+    let freeze = ["memory", "freeze", &pid, &address, "9999", "--yes"];
+    // If one of them is impossible, the others are left alone.
+    for (wrong, error) in [
+        ("0x10=1".to_owned(), (1, "unwritable".into())),
+        (format!("{}=1", place(102)), (2, "invalid_input".into())),
+    ] {
+        assert_eq!(failure(&[&freeze[..], &["--also", &wrong]].concat()), error);
+    }
+    assert_eq!(fixture.contents(100, 8), before);
+
+    let child = Command::new(program())
+        .arg("--json")
+        .args(freeze)
+        .args(["--also", &also, "--interval", "10"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = Guard(child);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let expected = [&9999i32.to_ne_bytes()[..], &[200]].concat();
+    while fixture.contents(100, 5) != expected {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    fixture.stop();
+    let mut text = String::new();
+    let mut stdout = child.0.stdout.take().unwrap();
+    std::io::Read::read_to_string(&mut stdout, &mut text).unwrap();
+    assert_eq!(text.matches("\"exited\"").count(), 2, "{text}");
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
 fn a_scan_is_narrowed_down_from_the_standard_input() {
     let mut fixture = Fixture::start();
     fixture.write(2000, &0x5EC2_E7A9i32.to_ne_bytes());

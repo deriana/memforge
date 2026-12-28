@@ -1,8 +1,9 @@
-use memforge_app::{hex_line, read_bytes};
+use memforge_app::{hex_line, locate, read_bytes};
 use memforge_core::{
     AddressRange, Error, MemoryAddress, Platform, ProcessId, ProcessMemory, Result, Value,
 };
 use memforge_memory::{Verification, WriteOptions, write};
+use memforge_pointer::PointerPath;
 use serde_json::json;
 
 use super::{confirm, freeze, optional, protect, region_table, watch};
@@ -27,7 +28,7 @@ pub fn run(command: MemoryCommand, platform: &dyn Platform, output: &mut Output)
             pid,
             address,
             length,
-        } => read(pid, address, length, platform, output),
+        } => read(pid, &address, length, platform, output),
         MemoryCommand::Write(arguments) => change(&arguments, platform, output),
         MemoryCommand::Freeze(arguments) => freeze::run(&arguments, platform, output),
         MemoryCommand::Watch(arguments) => watch::run(&arguments, platform, output),
@@ -37,7 +38,7 @@ pub fn run(command: MemoryCommand, platform: &dyn Platform, output: &mut Output)
 
 fn read(
     pid: ProcessId,
-    address: MemoryAddress,
+    location: &PointerPath,
     length: u64,
     platform: &dyn Platform,
     output: &mut Output,
@@ -47,9 +48,10 @@ fn read(
             "at most {MAX_LENGTH} bytes can be shown at once; use a snapshot for more"
         )));
     }
+    let memory = platform.attach(pid)?;
+    let address = locate(memory.as_ref(), location)?;
     // Fails if the range is empty or leaves the address space.
     AddressRange::new(address, length)?;
-    let memory = platform.attach(pid)?;
     let bytes = read_bytes(memory.as_ref(), address, length as usize)?;
     if output.is_json() {
         // Parts that could not be read are left out.
@@ -89,12 +91,7 @@ pub(super) fn current_value(
 
 fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Output) -> Result<()> {
     let target = &arguments.target;
-    let ValueArguments {
-        pid,
-        address,
-        data_type,
-        ..
-    } = *target;
+    let ValueArguments { pid, data_type, .. } = *target;
     let value = Value::parse(data_type, &target.value)?;
     let bytes = value.to_bytes();
     let expected = arguments
@@ -108,6 +105,7 @@ fn change(arguments: &WriteArguments, platform: &dyn Platform, output: &mut Outp
     };
 
     let memory = platform.attach_writable(pid)?;
+    let address = locate(memory.as_ref(), &target.address)?;
     if !target.yes {
         let current = current_value(memory.as_ref(), address, &value)?;
         confirm(&format!(

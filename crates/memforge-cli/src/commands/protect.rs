@@ -19,9 +19,12 @@ pub fn run(
     platform: &dyn Platform,
     output: &mut Output,
 ) -> Result<()> {
+    let memory = platform.attach(arguments.pid)?;
+    let process = memory.process().identity();
+    let address = memforge_app::locate(memory.as_ref(), &arguments.address)?;
+    drop(memory);
     // Fails if the range is empty or leaves the address space.
-    let range = AddressRange::new(arguments.address, arguments.length)?;
-    let process = platform.process(arguments.pid)?.identity();
+    let range = AddressRange::new(address, arguments.length)?;
     let protector = Protector::open(platform, &process)?;
     let plan = protector.plan(range, arguments.protection, arguments.allow_shared)?;
     if !arguments.yes {

@@ -20,7 +20,7 @@ pub fn run(arguments: &WatchArguments, platform: &dyn Platform, output: &mut Out
     for place in &arguments.places {
         let data_type = place.data_type.unwrap_or(arguments.data_type);
         let request = WatchRequest {
-            address: place.address,
+            address: memforge_app::locate(memory.as_ref(), &place.address)?,
             data_type,
             len: data_type.width().unwrap_or(arguments.length),
             name: place.name.clone(),
