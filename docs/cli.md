@@ -5,6 +5,7 @@
 | Command | Purpose |
 |---|---|
 | `memforge tui` | The [terminal interface](tui.md) |
+| `memforge mcp` | A server for [AI agents](mcp.md) |
 | `memforge capabilities` | What MemForge can do on this system |
 | `memforge process list` | Running processes, with `--filter` and `--owner` |
 | `memforge process inspect <PID>` | Details, and whether the process can be inspected |

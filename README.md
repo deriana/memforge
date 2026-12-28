@@ -18,6 +18,7 @@ A cross-platform process memory scanner, inspector and editor written in Rust, f
 - Find a value again after a restart, through paths of pointers.
 - Watch values as they change.
 - Save and compare snapshots.
+- Let an AI agent find and change values in processes that you choose.
 - State openly what each operating system does and does not allow.
 
 MemForge changes memory only when you ask it to. It does not inject code, raise
@@ -53,6 +54,7 @@ memforge pointer scan 1234 0x7ff61a2b3c40 -o p.txt  # find it after a restart
 memforge scan 1234 --pattern "48 8B ?? ?? 89 45"
 memforge snapshot create 1234 --writable -o before.mfsnap
 memforge snapshot compare before.mfsnap after.mfsnap
+memforge mcp --allow game.exe --write              # for an AI agent
 ```
 
 The [command line guide](docs/cli.md) covers conditions, JSON output and exit
@@ -76,6 +78,7 @@ what your system requires.
 | `crates/memforge-app` | Services that the interfaces share |
 | `crates/memforge-cli` | The `memforge` program |
 | `crates/memforge-tui` | The terminal interface |
+| `crates/memforge-mcp` | The server for AI agents |
 | `tests/integration` | Tests against a process with known memory contents |
 | `scripts` | Lists the licenses of the dependencies |
 | `docs` | Requirements, architecture and decision records |
@@ -88,6 +91,7 @@ each other.
 - [User guide](docs/user-guide.md), with an example from beginning to end
 - [Command line guide](docs/cli.md)
 - [Terminal interface](docs/tui.md)
+- [AI agents](docs/mcp.md)
 - [Pointer scanning](docs/pointer-scanning.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
@@ -96,7 +100,8 @@ each other.
 - [Snapshot format](docs/snapshot-format.md)
 - [Security model](docs/security-model.md) and [audit](docs/security-audit.md)
 - [Performance](docs/performance.md)
-- [Roadmap and status](docs/roadmap.md), [requirement tracking](docs/requirements.md)
+- [Roadmap and status](docs/roadmap.md), [requirement tracking](docs/requirements.md),
+  [test plan](docs/test-plan.md)
 - [Developer guide](docs/developer-guide.md) and [contributing](CONTRIBUTING.md)
 
 ## Responsible use

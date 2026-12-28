@@ -20,7 +20,8 @@ commits still use. [Requirement tracking](requirements.md) has the details.
 
 ## Next
 
-The steps [before a release](#before-a-release), which need the repository to be
+The [test plan](test-plan.md) with a real program, and then the steps
+[before a release](#before-a-release), which need the repository to be
 pushed. Version 1.0 also requires macOS to be tested, so the first release is
 0.1.0.
 
@@ -33,10 +34,8 @@ pushed. Version 1.0 also requires macOS to be tested, so the first release is
 
 ## After the PRD
 
-- **Access for AI agents**, for example as an MCP server, so that an agent can
-  scan, read and change values without a person confirming each step. It should
-  be off until the user turns it on, and limited to processes that the user
-  chose.
+- **Access for AI agents** is done, see [AI agents](mcp.md). It was tested with a
+  client of our own, but not with a real agent yet.
 
 ## Open points
 
@@ -59,9 +58,10 @@ uses older types. The finished crates replaced it, so it can be deleted.
 
 ## Before a release
 
-1. Push the repository and let CI pass, above all on macOS.
-2. Update [platform support](platform-support.md) with the results.
-3. Set the date in the [changelog](../CHANGELOG.md) and the supported version in
+1. Go through the required parts of the [test plan](test-plan.md).
+2. Push the repository and let CI pass, above all on macOS.
+3. Update [platform support](platform-support.md) with the results.
+4. Set the date in the [changelog](../CHANGELOG.md) and the supported version in
    the [security policy](../SECURITY.md).
-4. Push a version tag. The release workflow creates a draft to check and
+5. Push a version tag. The release workflow creates a draft to check and
    publish.

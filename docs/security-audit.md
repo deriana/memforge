@@ -37,6 +37,10 @@ run.
 | Linux has no call to write to a process that rules out a reused pid | Accepted: MemForge checks right before the write |
 | On Windows, files get the access rights of their folder | Accepted and documented |
 
+`memforge mcp` was added after this review. Its tests cover processes that are not
+allowed, reused pids, changes without `--write`, wrong arguments and messages that
+are too long.
+
 ## Dependencies
 
 - All 168 packages in `Cargo.lock` were looked up in the [OSV](https://osv.dev)

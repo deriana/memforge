@@ -14,7 +14,8 @@
 
 - Reading and writing are separate kinds of access. Whatever only reads cannot
   write, and on Windows it does not even ask for the right to.
-- Every change has to be confirmed. A script does so with `--yes`.
+- Every change has to be confirmed. A script does so with `--yes`, and
+  `memforge mcp` needs `--write`.
 - Only memory that the process itself may write is changed. Shared memory needs
   a separate permission.
 - The terminal interface refuses to write if the pid belongs to another process
@@ -26,6 +27,22 @@
 
 [ADR 0009](adr/0009-writing-memory.md) explains the reasons and the gaps that
 remain.
+
+## AI agents
+
+- The server only runs if the user sets it up, and only talks to the program that
+  started it. It opens no port.
+- An agent reaches the processes that the user named and no others. It cannot
+  change the list, and every call checks it again.
+- Without `--write` it can only read. With it, MemForge no longer asks, but still
+  refuses read-only and shared memory, and a change that does not name the current
+  value.
+- What an agent reads usually goes to the provider of its model. MemForge cannot
+  prevent that, so the user should not allow programs with private data.
+- Arguments from an agent are untrusted input. Their size is limited, and unknown
+  ones are refused.
+
+[ADR 0014](adr/0014-access-for-agents.md) has the reasons.
 
 ## Changing the protection
 

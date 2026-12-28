@@ -22,6 +22,7 @@ The phases are those of [version 1 of the PRD](PRD-v1.md).
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
 | `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
+| `memforge-mcp` | Server for AI agents, started by `memforge mcp` | After version 2, done |
 
 ## Dependencies
 
@@ -42,6 +43,7 @@ Arrows point from a crate to what it depends on.
 ```
 
 `memforge-monitor`, which the CLI and the TUI use, depends only on core.
+`memforge-mcp` stands next to the TUI. The CLI starts both.
 
 - Core depends on no other MemForge crate and on no OS API.
 - Scanner, snapshot, memory, protection, pointer and monitor reach a process only
@@ -99,6 +101,13 @@ search algorithm, the chunk size and the way candidates are stored.
 A `Freezer` keeps any number of values with one thread. It writes through
 `memforge-memory` and never on its own. The [freeze engine](freeze-engine.md)
 describes the schedule, the limits and how it ends.
+
+## Agents
+
+`memforge-mcp` answers one request after the other. A second thread reads the
+requests, so that a running search can be cancelled. Every call checks again
+whether the process is an allowed one.
+[ADR 0014](adr/0014-access-for-agents.md) has the reasons.
 
 ## Monitoring
 

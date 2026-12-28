@@ -113,6 +113,13 @@ macOS has never been run, so nothing is verified there. See
 | Groups | Verified in the TUI, the CLI has names only |
 | Never block the interface | Verified |
 
+## AI agents (not in the PRD)
+
+| Requirement | Status |
+|---|---|
+| Find, read, change and freeze values through MCP | Verified with a test client, not with a real agent |
+| Off by default, limited to chosen processes, read-only unless allowed | Verified |
+
 ## Release (8 to 14)
 
 | Requirement | Status |

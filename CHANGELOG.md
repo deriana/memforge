@@ -50,4 +50,6 @@ Planned as version 0.1.0.
   interface.
 - Regions show their initial protection and copy-on-write on Windows, and can be
   filtered by an exact protection.
+- `memforge mcp` lets AI agents find and change values in processes that the user
+  chose, through the Model Context Protocol.
 - Monitoring of a process for exits, restarts and changes of its memory layout.
