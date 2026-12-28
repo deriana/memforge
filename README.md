@@ -10,11 +10,12 @@ A cross-platform process memory scanner, inspector and editor written in Rust,<b
 for debugging and for learning how operating systems manage memory.
 
 [![CI](https://github.com/deriana/memforge/actions/workflows/ci.yml/badge.svg)](https://github.com/deriana/memforge/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/deriana/memforge?color=f4511e)](https://github.com/deriana/memforge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f4511e)](LICENSE)
 ![Rust 1.88 or newer](https://img.shields.io/badge/rust-1.88%2B-3a475c)
 ![Windows, Linux and macOS](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-3a475c)
 
-[Quick start](#quick-start) · [What it does](#what-it-does) · [Platforms](#platforms) · [Documentation](#documentation)
+[Download](#download) · [Quick start](#quick-start) · [What it does](#what-it-does) · [Platforms](#platforms) · [Documentation](#documentation)
 
 </div>
 
@@ -70,12 +71,26 @@ changed 0x0272b02b5f44 from 131 to 9999
 | [Command line](docs/cli.md) | `memforge --help` | Single steps and scripts, with `--json` |
 | [MCP server](docs/mcp.md) | `memforge mcp --allow game.exe` | AI agents. They can only read, unless you add `--write` |
 
+## Download
+
+Version 0.1.0, also under [releases](https://github.com/deriana/memforge/releases/latest):
+
+| System | x86_64 | ARM64 |
+|---|---|---|
+| **Windows** | **[Installer](https://github.com/deriana/memforge/releases/download/v0.1.0/MemForge-Setup-0.1.0.exe)** or [ZIP](https://github.com/deriana/memforge/releases/download/v0.1.0/memforge-v0.1.0-x86_64-pc-windows-msvc.zip) | [ZIP](https://github.com/deriana/memforge/releases/download/v0.1.0/memforge-v0.1.0-aarch64-pc-windows-msvc.zip) |
+| **Linux**, window | **[AppImage](https://github.com/deriana/memforge/releases/download/v0.1.0/MemForge-0.1.0-x86_64.AppImage)** | Build it yourself |
+| **Linux**, terminal | [Archive](https://github.com/deriana/memforge/releases/download/v0.1.0/memforge-v0.1.0-x86_64-unknown-linux-musl.tar.gz) | [Archive](https://github.com/deriana/memforge/releases/download/v0.1.0/memforge-v0.1.0-aarch64-unknown-linux-musl.tar.gz) |
+| **macOS** | [Archive](https://github.com/deriana/memforge/releases/download/v0.1.0/memforge-v0.1.0-x86_64-apple-darwin.tar.gz) | Build it yourself |
+
+The installer adds the window to the start menu and `memforge` to every new terminal. Make
+the AppImage executable before you open it: `chmod +x MemForge-0.1.0-x86_64.AppImage`.
+
+The files are not signed, so Windows and macOS warn about them. Compare them with
+[SHA256SUMS](https://github.com/deriana/memforge/releases/download/v0.1.0/SHA256SUMS) if you want to be sure.
+
 ## Quick start
 
-Download MemForge from the [releases](https://github.com/deriana/memforge/releases):
-the installer for Windows, the AppImage with the window for Linux, or an archive.
-
-To build it yourself, you need [Rust](https://rustup.rs) 1.88 or newer:
+[Download](#download) MemForge, or build it yourself. For that, you need [Rust](https://rustup.rs) 1.88 or newer:
 
 ```sh
 git clone https://github.com/deriana/memforge.git

@@ -65,3 +65,4 @@ uses older types. The finished crates replaced it, so it can be deleted.
    the [security policy](../SECURITY.md).
 5. Push a version tag. The release workflow creates a draft to check and
    publish.
+6. Then change the version in the download links of the [README](../README.md#download).
