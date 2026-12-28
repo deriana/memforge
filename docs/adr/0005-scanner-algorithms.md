@@ -49,6 +49,18 @@ Scan for an `i32` through `ReadProcessMemory`, 256 MiB, in GiB/s:
 **Decision:** 64 KiB. The likely reasons are that large chunks no longer fit the
 processor caches and that small ones spend more time in system calls. The caller can choose a different size.
 
+This is a compromise. A separate comparison alternated between two sizes, 25
+runs each with 12 threads on 256 MiB. Median time in milliseconds:
+
+| Scan for an `i32` | 64 KiB | 256 KiB |
+|---|---|---|
+| Exact value | **29.8** | 35.5 |
+| Unknown value, first scan | 88.9 | **65.3** |
+| Unknown value, next scan | 198.7 | **170.9** |
+
+Scans for a known value are expected to be more common, so they decide the
+default. Scans for an unknown value may deserve their own size later.
+
 ## Candidate storage
 
 A list needs 8 bytes for each address in addition to the value. After a scan for
