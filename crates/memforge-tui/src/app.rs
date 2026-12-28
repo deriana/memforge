@@ -17,6 +17,7 @@ use memforge_core::{
 };
 use memforge_freeze::{DEFAULT_INTERVAL, FreezeEntry, FreezeId, FreezeRequest, Freezer};
 use memforge_memory::{Verification, WriteOptions};
+use memforge_protection::{Part, Plan, Protector};
 use memforge_scanner::{
     Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanResult, ScanSession,
 };
@@ -89,6 +90,7 @@ pub enum Field {
     /// The same for a value that is frozen already.
     FrozenValue,
     Interval,
+    Protection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -173,6 +175,10 @@ pub struct Memory {
     pub filter: RegionFilter,
     pub selection: Selection,
     pub hex: Option<HexView>,
+    /// The protection that is being typed.
+    pub protection: String,
+    /// Memory whose protection is changed at the moment.
+    pub changed: Vec<Part>,
 }
 
 impl Memory {
@@ -247,6 +253,7 @@ pub enum Pending {
     Write(PendingWrite),
     Freeze(PendingWrite),
     Refreeze(FreezeId, PendingWrite),
+    Protect(Plan),
 }
 
 pub struct PendingWrite {
@@ -276,6 +283,8 @@ pub struct App {
     pub target: Option<Target>,
     /// Number of the attached process, to recognise late news of another one.
     target_number: u64,
+    /// Opened with the first change. Dropping it restores all of them.
+    protector: Option<Arc<Protector>>,
     pub folder: PathBuf,
     pub capabilities: PlatformCapabilities,
     pub processes: Processes,
@@ -303,6 +312,7 @@ impl App {
             task: None,
             target: None,
             target_number: 0,
+            protector: None,
             folder,
             processes: Processes::default(),
             memory: Memory::default(),
@@ -489,6 +499,7 @@ impl App {
             Field::RegionFilter => &mut self.memory.text,
             Field::Condition => &mut self.scanner.condition,
             Field::NewValue => &mut self.scanner.new_value,
+            Field::Protection => &mut self.memory.protection,
             Field::FreezeValue | Field::FrozenValue | Field::Interval => &mut self.freeze.input,
         };
         match key {
@@ -504,6 +515,7 @@ impl App {
                     Field::FreezeValue => self.propose_freeze(),
                     Field::FrozenValue => self.propose_refreeze(),
                     Field::Interval => self.set_interval(),
+                    Field::Protection => self.plan_protection(),
                     Field::ProcessFilter | Field::RegionFilter => {}
                 }
             }
@@ -591,11 +603,15 @@ impl App {
             app.memory.update();
             // Values and results of another process mean nothing here.
             app.freeze.engine.clear();
+            let failure = app.restore_all();
             app.scanner.session = None;
             app.scanner.results.clear();
             app.watch_target(pid);
             app.screen = Screen::Memory;
-            app.inform(format!("attached to {name}"));
+            match failure {
+                Some(error) => app.error(error),
+                None => app.inform(format!("attached to {name}")),
+            }
         });
     }
 
@@ -605,12 +621,16 @@ impl App {
         }
         self.target = None;
         self.freeze.engine.clear();
+        let failure = self.restore_all();
         // Late news about the process are now out of date.
         self.target_number += 1;
         self.memory = Memory::default();
         self.scanner.session = None;
         self.scanner.results.clear();
-        self.inform("detached");
+        match failure {
+            Some(error) => self.error(error),
+            None => self.inform("detached"),
+        }
     }
 
     /// Reports an exit or a new memory layout until another process is
@@ -694,6 +714,13 @@ impl App {
         let toggle = |setting: &mut bool| *setting = !*setting;
         match key {
             KeyCode::Char('/') => self.field = Some(Field::RegionFilter),
+            KeyCode::Char('c') => {
+                if let Some(region) = memory.shown.get(memory.selection.index) {
+                    memory.protection = region.permissions.to_string();
+                    self.field = Some(Field::Protection);
+                }
+            }
+            KeyCode::Char('u') => self.restore_selected(),
             KeyCode::Char('r') => toggle(&mut memory.filter.readable),
             KeyCode::Char('w') => toggle(&mut memory.filter.writable),
             KeyCode::Char('x') => toggle(&mut memory.filter.executable),
@@ -708,6 +735,100 @@ impl App {
             _ => {}
         }
         self.memory.update();
+    }
+
+    /// Finds out what the change that was typed would do.
+    fn plan_protection(&mut self) {
+        let selected = self.memory.shown.get(self.memory.selection.index);
+        let Some(range) = selected.map(|region| region.range) else {
+            return;
+        };
+        let requested = self.memory.protection.trim().parse();
+        let (Some(requested), Some(memory)) = (self.check(requested), self.attached()) else {
+            return;
+        };
+        let identity = memory.process().identity();
+        let (platform, opened) = (self.platform.clone(), self.protector.clone());
+        let work = move |_: &mut memforge_core::Control| {
+            let protector = match opened {
+                Some(protector) => protector,
+                None => Arc::new(Protector::open(platform.as_ref(), &identity)?),
+            };
+            let plan = protector.plan(range, requested, false)?;
+            Ok((protector, plan))
+        };
+        self.start("checking the protection", work, |app, result: Result<_>| {
+            if let Some((protector, plan)) = app.check(result) {
+                app.protector = Some(protector);
+                app.pending = Some(Pending::Protect(plan));
+            }
+        });
+    }
+
+    fn protect(&mut self, plan: Plan) {
+        self.with_protector("changing the protection", move |protector| {
+            protector.apply(&plan)?;
+            Ok("changed the protection; press u to restore it".into())
+        });
+    }
+
+    /// Restores the change that the selected region belongs to.
+    fn restore_selected(&mut self) {
+        let selected = self.memory.shown.get(self.memory.selection.index);
+        let changes = self.protector.iter().flat_map(|entry| entry.changes());
+        let change = selected.and_then(|region| {
+            changes
+                .into_iter()
+                .find(|change| change.range.intersection(region.range).is_some())
+        });
+        let Some(change) = change else {
+            self.error("the protection of this region has not been changed");
+            return;
+        };
+        self.with_protector("restoring the protection", move |protector| {
+            let restored = protector.restore(change.id)?;
+            Ok(if restored.skipped.is_empty() {
+                "restored the protection".into()
+            } else {
+                "some memory was left alone, because the process has changed it".into()
+            })
+        });
+    }
+
+    /// Does something that affects the list of regions.
+    fn with_protector(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce(&Protector) -> Result<String> + Send + 'static,
+    ) {
+        let Some(protector) = self.protector.clone() else {
+            return;
+        };
+        let work = move |_: &mut memforge_core::Control| {
+            let result = work(&protector);
+            (result, protector.regions(), protector.changes())
+        };
+        self.start(label, work, |app, (result, regions, changes)| {
+            app.memory.changed = changes.into_iter().flat_map(|entry| entry.parts).collect();
+            if let Ok(regions) = regions {
+                app.memory.all = regions;
+                app.memory.update();
+            }
+            if let Some(text) = app.check(result) {
+                app.inform(text);
+            }
+        });
+    }
+
+    /// Restores every change before the process is let go. Returns what went
+    /// wrong.
+    fn restore_all(&mut self) -> Option<Error> {
+        self.memory.changed.clear();
+        let protector = self.protector.take()?;
+        match protector.restore_all() {
+            Ok(_) | Err(Error::ProcessExited(_)) => None,
+            Err(error) => Some(error),
+        }
     }
 
     fn show_bytes(&mut self, address: MemoryAddress) {
@@ -1052,6 +1173,7 @@ impl App {
             Pending::Snapshot(snapshot) => self.capture(snapshot),
             Pending::Write(write) => self.change(write),
             Pending::Freeze(write) => self.freeze_result(write),
+            Pending::Protect(plan) => self.protect(plan),
             Pending::Refreeze(id, write) => {
                 let set = self.freeze.engine.set_value(id, write.new);
                 self.check(set);

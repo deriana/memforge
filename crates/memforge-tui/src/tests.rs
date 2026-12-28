@@ -247,6 +247,63 @@ fn a_result_is_frozen_until_the_process_is_detached() {
 }
 
 #[test]
+fn protection_is_changed_and_restored() {
+    let mut session = Session::start();
+    session.enter("\n");
+    let protection = |session: &Session| {
+        let regions = memforge_core::ProcessMemory::regions(&*session.memory);
+        regions.unwrap()[0].permissions.to_string()
+    };
+    session.enter("u");
+    session.shows(&["Error: the protection of this region has not been changed"]);
+    // The current one is suggested.
+    session.enter("c");
+    session.shows(&["new protection: rw-"]);
+    session.app.memory.protection.clear();
+    session.enter("r--\n");
+    session.shows(&["now:       rw-", "requested: r--", "4.0 KiB"]);
+    session.enter("n");
+    session.shows(&["nothing was changed"]);
+    assert_eq!(protection(&session), "rw-");
+
+    let request = |session: &mut Session, text: &str| {
+        session.enter("c");
+        session.app.memory.protection.clear();
+        session.enter(text);
+        session.enter("\n");
+    };
+    request(&mut session, "r--");
+    session.enter("y");
+    session.shows(&["r-- was rw-", ", protection changed", "press u to restore"]);
+    assert_eq!(protection(&session), "r--");
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains("r-- was rw-"), "{screen}");
+    request(&mut session, "none");
+    session.shows(&["Error: the protection", "restore change 1"]);
+    session.enter("u");
+    session.shows(&["restored the protection"]);
+    assert_eq!(protection(&session), "rw-");
+    request(&mut session, "r-x");
+    session.shows(&["Error: the protection", "was not changed"]);
+    assert_eq!(protection(&session), "rw-");
+
+    // Letting the process go restores it as well.
+    request(&mut session, "none");
+    session.enter("y");
+    assert_eq!(protection(&session), "---");
+    session.enter("1x");
+    session.shows(&["detached"]);
+    assert_eq!(protection(&session), "rw-");
+    session.enter("\n");
+    request(&mut session, "none");
+    session.enter("y");
+    let memory = session.memory.clone();
+    drop(session);
+    let regions = memforge_core::ProcessMemory::regions(&*memory).unwrap();
+    assert_eq!(regions[0].permissions.to_string(), "rw-");
+}
+
+#[test]
 fn a_scan_can_be_cancelled_while_the_interface_responds() {
     // Takes seconds, or at least half a second with 64 processors.
     let memory = (1..=1600).fold(FakeProcess::new(), |memory, index| {

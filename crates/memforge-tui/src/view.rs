@@ -3,7 +3,7 @@
 //! Only the 16 basic colors are used, which follow the theme of the terminal.
 //! No information is given by color alone.
 
-use memforge_app::{format_size, format_timestamp, hex_line, printable};
+use memforge_app::{format_protection, format_size, format_timestamp, hex_line, printable};
 use memforge_core::{IdentityMatch, MemoryAddress, MemoryRegion, Support};
 use memforge_freeze::{FreezeEntry, FreezeStatus};
 use memforge_snapshot::SnapshotComparison;
@@ -69,6 +69,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 &question("This sets", until, write),
             );
         }
+        Some(Pending::Protect(plan)) => {
+            // All parts are in one region, so they had the same protection.
+            let before = plan.parts.first().map(|part| part.before.to_string());
+            let text = format!(
+                "This changes the protection of {} at {}\n\n\
+                 now:       {}\nrequested: {}\n\n\
+                 It is restored when you press u, detach or quit. A process that \
+                 uses memory in a way that is not allowed crashes.\n\n\
+                 Press y to continue or any other key to cancel.",
+                format_size(plan.range.size()),
+                plan.range.start(),
+                before.unwrap_or_default(),
+                plan.requested
+            );
+            popup(frame, "Change the protection", &text);
+        }
         Some(Pending::Snapshot(_)) | None => {}
     }
     if let Some(Pending::Snapshot(pending)) = &app.pending {
@@ -105,7 +121,8 @@ Esc           cancel the running operation, or go back
 q, Ctrl+C     quit
 
 Processes     Enter attach, x detach, s sort, r refresh
-Memory        Enter show bytes, toggle filters with r w x p m
+Memory        Enter show bytes, toggle filters with r w x p m,
+              c change the protection, u restore it
 Scanner       t type, e condition, s scan, n new, Enter bytes,
               w change the value, f freeze it
 Freeze        Space on or off, a all, e change value, i interval, d remove
@@ -150,6 +167,9 @@ fn target_line(app: &App) -> Line<'static> {
     if active > 0 {
         spans.push(Span::raw(format!(", {active} frozen")));
     }
+    if !app.memory.changed.is_empty() && !target.exited {
+        spans.push(Span::raw(", protection changed"));
+    }
     Line::from(spans)
 }
 
@@ -160,7 +180,9 @@ fn key_hints(app: &App) -> &'static str {
     match app.screen {
         Screen::Processes => "Enter attach  x detach  / filter  s sort  r refresh  ? help  q quit",
         Screen::Memory if app.memory.hex.is_some() => "Up Down PgUp PgDn move  Esc back  ? help",
-        Screen::Memory => "Enter bytes  / filter  r w x p m toggle filters  ? help  q quit",
+        Screen::Memory => {
+            "Enter bytes  / filter  r w x p m filters  c protection  u restore  ? help"
+        }
         Screen::Scanner => {
             "e condition  t type  s scan  n new  w change  f freeze  Enter bytes  ? help"
         }
@@ -343,26 +365,39 @@ fn memory(frame: &mut Frame, area: Rect, app: &mut App) {
     if editing || !list.text.is_empty() {
         title += &format!(", filter: {}", input(&list.text, editing));
     }
+    if app.field == Some(Field::Protection) {
+        title += &format!(", new protection: {}", input(&list.protection, true));
+    }
     let wide = area.width >= WIDE;
     let widths = [
         Constraint::Length(18),
         Constraint::Length(10),
-        Constraint::Length(5),
+        // Room for "r-- was rw-" only if there is such a region.
+        Constraint::Length(if list.changed.is_empty() { 9 } else { 11 }),
+        Constraint::Length(if wide { 7 } else { 0 }),
         Constraint::Length(10),
         Constraint::Length(if wide { 10 } else { 0 }),
         Constraint::Length(if wide { 8 } else { 0 }),
         Constraint::Fill(1),
     ];
     let headers = [
-        "ADDRESS", "SIZE", "PERM", "TYPE", "STATE", "SHARING", "NAME",
+        "ADDRESS", "SIZE", "PERM", "INITIAL", "TYPE", "STATE", "SHARING", "NAME",
     ];
-    let shown = &list.shown;
+    let (shown, changed) = (&list.shown, &list.changed);
     let row = |index: usize| {
         let region = &shown[index];
+        let initial = region.initial_permissions;
+        let earlier = changed
+            .iter()
+            .find(|part| part.range.intersection(region.range).is_some());
         [
             region.range.start().to_string(),
             format_size(region.range.size()),
-            region.permissions.to_string(),
+            match earlier {
+                Some(part) => format!("{} was {}", region.permissions, part.before),
+                None => format_protection(region),
+            },
+            initial.map_or_else(|| "-".into(), |initial| initial.to_string()),
             region.memory_type.to_string(),
             region.state.to_string(),
             match region.shared {
