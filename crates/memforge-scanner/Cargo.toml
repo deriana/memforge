@@ -1,0 +1,20 @@
+[package]
+name = "memforge-scanner"
+description = "Typed and pattern scans over process memory for MemForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+memchr.workspace = true
+memforge-core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
