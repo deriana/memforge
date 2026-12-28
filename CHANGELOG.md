@@ -20,4 +20,6 @@ the project uses [Semantic Versioning](https://semver.org).
   hash, and a comparison that reports changed bytes and mappings.
 - The `memforge` program with commands for processes, memory, scans and
   snapshots, JSON output, exit codes and cancellation with Ctrl+C.
+- A terminal interface, `memforge tui`, with the same functions and keyboard
+  control.
 - Monitoring of a process for exits, restarts and changes of its memory layout.

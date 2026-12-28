@@ -12,8 +12,8 @@ and each one is finished before the next starts.
 | 4 | Scanner engine | Done |
 | 5 | Snapshot engine | Done |
 | 6 | CLI | Done |
-| 7 | TUI | **Next** |
-| 8 | Stabilization and v0.1.0 | Not started |
+| 7 | TUI | Done |
+| 8 | Stabilization and v0.1.0 | **Next** |
 
 [Platform support](platform-support.md) lists exactly what was tested where.
 
@@ -42,9 +42,8 @@ prototype with unit tests. It was written before the phase order was set and
 uses older types. It is a source of ideas and
 is not meant to be merged. Phases 4 to 6 replaced it, so it can be deleted.
 
-## Next: phase 7
+## Next: phase 8
 
-1. Navigation between processes, memory, scanner, snapshots, capabilities and
-   settings.
-2. All work in the background, so that the interface always responds.
-3. Tests that draw to memory instead of a terminal.
+1. Review of security, error handling and dependencies.
+2. Benchmarks that are still missing.
+3. The release workflow and complete documentation.

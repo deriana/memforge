@@ -1,0 +1,46 @@
+# Terminal interface
+
+```sh
+memforge tui                      # snapshots are kept in the current folder
+memforge tui --folder snapshots
+```
+
+It needs a terminal of at least 80 by 24 characters to be comfortable. Smaller
+ones work, but cut text off. From 100 columns on, some lists have more columns.
+`?` shows all keys.
+
+| Key | Action |
+|---|---|
+| `1` to `6`, `Tab` | Switch between screens |
+| Arrows, `PgUp`, `PgDn`, `Home`, `End` | Move |
+| `/` | Filter the list |
+| `Esc` | Cancel the running operation, or go back |
+| `q`, `Ctrl+C` | Quit |
+
+## Screens
+
+**Processes.** `Enter` attaches to the selected process, `s` changes the order
+and `r` reads the list again. The ACCESS column says "not tried" until you
+attach. MemForge does not try every process by itself, because security software
+can take that for an attack.
+
+**Memory.** The regions of the attached process. `r`, `w`, `x`, `p` and `m` show
+only readable, writable, executable, private or module regions. `Enter` shows
+the bytes at the start of a region, with `??` for the ones that cannot be read.
+While the process is being watched, the list follows its changes.
+
+**Scanner.** `t` chooses the type and `e` the [condition](cli.md#finding-a-value).
+`Enter` starts the scan. Every further scan narrows the results down until `n`
+begins a new one. The first 1000 results are listed, but all of them are kept.
+If a scan fails or is cancelled, the results of the one before remain.
+
+**Snapshots.** `c` saves the regions that the memory screen shows, after you
+have confirmed it. `Enter` checks whether a file is intact. To compare two
+snapshots, press `b` on the older one and `d` on the newer one.
+
+**Capabilities.** What MemForge can do on this system.
+
+**Settings.** They last until MemForge is closed. By default only writable
+memory is scanned, because values that change are stored there. A change of the
+watch setting applies the next time you attach. Colors can also be turned off
+with the environment variable `NO_COLOR`; nothing is shown by color alone.

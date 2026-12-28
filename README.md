@@ -4,9 +4,8 @@ A cross-platform, read-only process memory scanner and inspector written in
 Rust, for debugging and for learning how operating systems manage memory.
 
 > **Status: early development.** The `memforge` program works on Windows and
-> Linux. The macOS backend is written but untested. There is no terminal
-> interface yet. See the [roadmap](docs/roadmap.md) for what is done and what
-> comes next.
+> Linux. The macOS backend is written but untested. See the
+> [roadmap](docs/roadmap.md) for what is done and what comes next.
 
 ## Goals
 
@@ -37,6 +36,7 @@ cargo install --path crates/memforge-cli
 ## Using it
 
 ```sh
+memforge tui                                       # terminal interface
 memforge capabilities                              # what works on this system
 memforge process list --filter firefox
 memforge memory regions 1234 --writable
@@ -61,6 +61,7 @@ what your system requires.
 | `crates/memforge-snapshot` | Snapshot files and their comparison |
 | `crates/memforge-app` | Services that the interfaces share |
 | `crates/memforge-cli` | The `memforge` program |
+| `crates/memforge-tui` | The terminal interface |
 | `tests/integration` | Tests against a process with known memory contents |
 | `docs` | Requirements, architecture and decision records |
 
@@ -70,6 +71,7 @@ is described in the [architecture document](docs/architecture.md).
 ## Documentation
 
 - [Command line guide](docs/cli.md)
+- [Terminal interface](docs/tui.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
 - [Platform support](docs/platform-support.md)

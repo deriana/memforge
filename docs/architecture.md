@@ -14,7 +14,7 @@ A crate is created in the phase that first needs it, as decided in
 | `memforge-snapshot` | Snapshot format and comparison | 5, done |
 | `memforge-app` | Services that the CLI and the TUI share | 6, done |
 | `memforge-cli` | Command-line interface, the `memforge` program | 6, done |
-| `memforge-tui` | Terminal interface | 7 |
+| `memforge-tui` | Terminal interface, started by `memforge tui` | 7, done |
 
 ## Dependencies
 
