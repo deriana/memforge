@@ -43,6 +43,10 @@ impl Sparse {
         }
     }
 
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
     pub fn push(&mut self, address: MemoryAddress, value: &[u8]) {
         self.addresses.push(address);
         self.values.extend_from_slice(value);

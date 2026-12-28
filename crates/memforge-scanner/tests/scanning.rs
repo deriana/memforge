@@ -6,7 +6,7 @@ use common::FakeProcess;
 use memforge_core::{CancellationToken, Control, Error, ProcessMemory, Progress, Result};
 use memforge_scanner::{
     Comparison, MemoryDataType, Pattern, PatternScan, ScanOptions, ScanQuery, ScanSession, Value,
-    find_patterns,
+    find_patterns, read_results, write_results,
 };
 use proptest::prelude::*;
 
@@ -331,6 +331,136 @@ fn byte_arrays_can_be_refined() {
     assert_eq!(results[0].value, Value::Bytes(vec![1, 7, 3]));
 }
 
+#[test]
+fn candidates_far_apart_are_read_in_parts() {
+    // One candidate per page, over more memory than a single call reads.
+    let memory = FakeProcess::new().map(0x1000, vec![0; 0x20_0000]);
+    for page in 0..0x200 {
+        memory.write(0x1000 + page * 0x1000, &7i32.to_ne_bytes());
+    }
+    let mut session = start(&memory, i32_query(exact(7))).unwrap();
+    assert_eq!(session.count(), 0x200);
+    memory.write(0x1000 + 0x100 * 0x1000, &8i32.to_ne_bytes());
+    next(&mut session, &memory, Comparison::Unchanged).unwrap();
+    assert_eq!(session.count(), 0x1ff);
+}
+
+#[test]
+fn a_change_by_a_known_amount_is_followed() {
+    for first in [Comparison::Unknown, exact(100)] {
+        let memory = FakeProcess::new().map(0x1000, vec![0; 0x1000]);
+        for address in [0x1010, 0x1100, 0x1200] {
+            memory.write(address, &100i32.to_ne_bytes());
+        }
+        let mut session = start(&memory, i32_query(first)).unwrap();
+        memory.write(0x1100, &95i32.to_ne_bytes());
+        memory.write(0x1200, &94i32.to_ne_bytes());
+        let by = |text| Comparison::parse(MemoryDataType::I32, text).unwrap();
+        next(&mut session, &memory, by("decreased by 5 +- 1")).unwrap();
+        assert_eq!(addresses(&session), [0x1100, 0x1200]);
+        memory.write(0x1100, &105i32.to_ne_bytes());
+        next(&mut session, &memory, by("increased by 10")).unwrap();
+        assert_eq!(addresses(&session), [0x1100]);
+    }
+}
+
+fn saved(session: &ScanSession) -> String {
+    let mut file = Vec::new();
+    write_results(session, &mut file).unwrap();
+    String::from_utf8(file).unwrap()
+}
+
+#[test]
+fn a_scan_goes_on_with_saved_results() {
+    let memory = FakeProcess::new().map(0x1000, vec![0; 0x1000]);
+    memory.write(0x1010, &100i32.to_ne_bytes());
+    memory.write(0x1100, &100i32.to_ne_bytes());
+    let session = start(&memory, i32_query(exact(100))).unwrap();
+    let file = saved(&session);
+    assert_eq!(
+        file,
+        "memforge scan results 1\nprocess 7 1 fake\ntype i32\nscans 1\ncomplete yes\n\
+         results 2\n0x000000001010 100\n0x000000001100 100\n"
+    );
+
+    for file in [file.clone(), file.replace('\n', "\r\n")] {
+        let mut session = read_results(file.as_bytes()).unwrap();
+        memory.write(0x1100, &100i32.to_ne_bytes());
+        assert_eq!(addresses(&session), [0x1010, 0x1100]);
+        memory.write(0x1100, &90i32.to_ne_bytes());
+        next(&mut session, &memory, Comparison::Decreased).unwrap();
+        assert_eq!((addresses(&session), session.stage()), (vec![0x1100], 2));
+
+        let other = FakeProcess::with_start_time(2).map(0x1000, vec![0; 0x1000]);
+        let error = session.check_process(&other).unwrap_err();
+        assert!(matches!(error, Error::ProcessMismatch { .. }), "{error:?}");
+    }
+}
+
+#[test]
+fn saved_results_keep_every_bit() {
+    let memory = FakeProcess::new().map(0x1000, vec![0; 0x40]);
+    // Two values that are not numbers, a negative zero and a fraction.
+    memory.write(0x1000, &0x7fc0_0001u32.to_ne_bytes());
+    memory.write(0x1004, &0xffc0_0002u32.to_ne_bytes());
+    memory.write(0x1008, &(-0f32).to_ne_bytes());
+    memory.write(0x100c, &0.1f32.to_ne_bytes());
+    let query = ScanQuery::new(MemoryDataType::F32, Comparison::Unknown);
+    let session = start(&memory, query).unwrap();
+    let mut loaded = read_results(saved(&session).as_bytes()).unwrap();
+    next(&mut loaded, &memory, Comparison::Unchanged).unwrap();
+    assert_eq!(loaded.count(), 16);
+
+    let query = ScanQuery::new(
+        MemoryDataType::Bytes,
+        Comparison::Matches("cd cc cc 3?".parse().unwrap()),
+    );
+    let session = start(&memory, query).unwrap();
+    let loaded = read_results(saved(&session).as_bytes()).unwrap();
+    assert_eq!(
+        loaded.results().collect::<Vec<_>>(),
+        session.results().collect::<Vec<_>>()
+    );
+    assert_eq!(loaded.count(), 1);
+}
+
+#[test]
+fn damaged_results_are_refused() {
+    let head = "memforge scan results 1\nprocess 7 1 a b\ntype i32\nscans 1\ncomplete yes\n";
+    let good = format!("{head}results 1\n0x1000 5\n");
+    assert_eq!(read_results(good.as_bytes()).unwrap().process().name, "a b");
+    let bytes = good
+        .replace("type i32", "type bytes 2")
+        .replace(" 5\n", " 05 06\n");
+    assert!(read_results(bytes.as_bytes()).is_ok());
+    for (from, to) in [
+        ("results 1\n0", "results 1 0"),
+        ("memforge scan results 1", "memforge scan results 2"),
+        ("process 7 1 a b", "process 7"),
+        ("process 7", "process -7"),
+        ("type i32", "type bytes"),
+        ("type i32", "type bytes 0"),
+        ("type i32", "type bytes 99999"),
+        ("type i32", "type bytes 2"),
+        ("complete yes", "complete maybe"),
+        ("\nresults 1\n", "\nresults 2\n"),
+        ("\nresults 1\n", "\nresults 0\n"),
+        ("\nresults 1\n", "\nresults 99999999999\n"),
+        ("\nresults 1\n", "\nresults 2\n0x1000 5\n"),
+        ("0x1000 5", "0x1000"),
+        ("0x1000 5", "0x1000 five"),
+        ("0x1000 5", "0xfffffffffffffffe 5"),
+        ("0x1000 5\n", "0x1000 5"),
+    ] {
+        let file = good.replace(from, to);
+        assert_ne!(file, good);
+        assert!(read_results(file.as_bytes()).is_err(), "{file}");
+    }
+    // No line end at all.
+    assert!(read_results(&vec![b'a'; 1 << 20][..]).is_err());
+    assert!(read_results(&b"\xff\xfe\n"[..]).is_err());
+}
+
 /// Mappings of a few pages with gaps, holding small numbers.
 fn layout() -> impl Strategy<Value = Vec<(u64, Vec<u8>)>> {
     let mapping = (0u64..3, 1usize..0x900);
@@ -366,6 +496,23 @@ fn value_at(memory: &FakeProcess, address: u64) -> Option<u16> {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// A file is refused or understood, whatever it holds.
+    #[test]
+    fn changed_results_do_no_harm(
+        changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..4),
+        end in any::<prop::sample::Index>(),
+    ) {
+        let mut file = b"memforge scan results 1\nprocess 7 1 a\ntype i32\nscans 1\n\
+            complete yes\nresults 2\n0x1000 5\n0x1004 6\n".to_vec();
+        for (position, byte) in changes {
+            *position.get_mut(&mut file) = byte;
+        }
+        file.truncate(end.index(file.len() * 2).max(1));
+        if let Ok(session) = read_results(&file[..]) {
+            prop_assert_eq!(session.results().count() as u64, session.count());
+        }
+    }
 
     /// Compares two stages with testing every address by itself, both for a
     /// list of candidates and for an unknown value.

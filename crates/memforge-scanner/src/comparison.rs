@@ -10,11 +10,13 @@ use memforge_core::{MemoryDataType, Value};
 
 /// The condition a value has to meet.
 ///
-/// Floating-point values are compared exactly. Use [`Between`](Self::Between)
-/// to allow for rounding.
+/// Floating-point values are compared exactly, unless the condition has a
+/// tolerance.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Comparison {
     Exact(Value),
+    /// At most the second value away from the first one.
+    Near(Value, Value),
     /// Like `Exact` for byte arrays, but with wildcards.
     Matches(Pattern),
     GreaterThan(Value),
@@ -27,6 +29,9 @@ pub enum Comparison {
     Unknown,
     Increased,
     Decreased,
+    /// Greater than before by the first value, with an optional tolerance.
+    IncreasedBy(Value, Option<Value>),
+    DecreasedBy(Value, Option<Value>),
     Changed,
     Unchanged,
 }
@@ -36,11 +41,13 @@ impl Comparison {
     ///
     /// A value alone or after `=` stands for [`Exact`](Self::Exact). `>`, `>=`,
     /// `<` and `<=` compare with a value, and `1..10` includes both ends. The
-    /// other conditions are written as their names, such as `unchanged`. Byte
+    /// other conditions are written as their names, such as `unchanged` or
+    /// `increased by 5`. A tolerance follows `+-`, as in `100 +- 0.5`. Byte
     /// arrays take a [`Pattern`].
     pub fn parse(data_type: MemoryDataType, text: &str) -> Result<Self> {
         let text = text.trim();
-        let by_name = match text.to_ascii_lowercase().as_str() {
+        let lower = text.to_ascii_lowercase();
+        let by_name = match lower.as_str() {
             "unknown" => Some(Self::Unknown),
             "increased" => Some(Self::Increased),
             "decreased" => Some(Self::Decreased),
@@ -55,32 +62,56 @@ impl Comparison {
             let pattern = text.strip_prefix('=').unwrap_or(text);
             return pattern.parse().map(Self::Matches);
         }
-        let value = |text| Value::parse(data_type, text);
+        let value = |text: &str| Value::parse(data_type, text);
+        let with_tolerance = |text: &str| {
+            Ok(
+                match text.split_once("+-").or_else(|| text.split_once('\u{b1}')) {
+                    Some((number, tolerance)) => (value(number)?, Some(value(tolerance)?)),
+                    None => (value(text)?, None),
+                },
+            )
+        };
+        let equal = |text: &str| {
+            with_tolerance(text).map(|(number, tolerance)| match tolerance {
+                Some(tolerance) => Self::Near(number, tolerance),
+                None => Self::Exact(number),
+            })
+        };
+        if let Some(rest) = lower.strip_prefix("increased by ") {
+            return with_tolerance(rest).map(|(by, within)| Self::IncreasedBy(by, within));
+        }
+        if let Some(rest) = lower.strip_prefix("decreased by ") {
+            return with_tolerance(rest).map(|(by, within)| Self::DecreasedBy(by, within));
+        }
         // The longer operators come first, because `>` is the start of `>=`.
         for operator in [">=", "<=", "==", ">", "<", "="] {
             let Some(rest) = text.strip_prefix(operator) else {
                 continue;
             };
-            let value = value(rest)?;
-            return Ok(match operator {
-                ">=" => Self::AtLeast(value),
-                "<=" => Self::AtMost(value),
-                ">" => Self::GreaterThan(value),
-                "<" => Self::LessThan(value),
-                _ => Self::Exact(value),
-            });
+            return match operator {
+                ">=" => value(rest).map(Self::AtLeast),
+                "<=" => value(rest).map(Self::AtMost),
+                ">" => value(rest).map(Self::GreaterThan),
+                "<" => value(rest).map(Self::LessThan),
+                _ => equal(rest),
+            };
         }
         if let Some((low, high)) = text.split_once("..") {
             return Ok(Self::Between(value(low)?, value(high)?));
         }
-        value(text).map(Self::Exact)
+        equal(text)
     }
 
     /// Whether the condition needs a value from an earlier scan.
     pub fn needs_previous(&self) -> bool {
         matches!(
             self,
-            Self::Increased | Self::Decreased | Self::Changed | Self::Unchanged
+            Self::Increased
+                | Self::Decreased
+                | Self::IncreasedBy(..)
+                | Self::DecreasedBy(..)
+                | Self::Changed
+                | Self::Unchanged
         )
     }
 }
@@ -89,6 +120,7 @@ impl fmt::Display for Comparison {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Exact(value) => write!(f, "= {value}"),
+            Self::Near(value, tolerance) => write!(f, "= {value} +- {tolerance}"),
             Self::Matches(pattern) => write!(f, "= {pattern}"),
             Self::GreaterThan(value) => write!(f, "> {value}"),
             Self::LessThan(value) => write!(f, "< {value}"),
@@ -98,6 +130,10 @@ impl fmt::Display for Comparison {
             Self::Unknown => f.write_str("unknown"),
             Self::Increased => f.write_str("increased"),
             Self::Decreased => f.write_str("decreased"),
+            Self::IncreasedBy(by, None) => write!(f, "increased by {by}"),
+            Self::IncreasedBy(by, Some(within)) => write!(f, "increased by {by} +- {within}"),
+            Self::DecreasedBy(by, None) => write!(f, "decreased by {by}"),
+            Self::DecreasedBy(by, Some(within)) => write!(f, "decreased by {by} +- {within}"),
             Self::Changed => f.write_str("changed"),
             Self::Unchanged => f.write_str("unchanged"),
         }
@@ -135,6 +171,7 @@ pub(crate) trait Matcher: Send + Sync {
 #[derive(Clone, Copy)]
 enum Condition<T> {
     Exact(T),
+    Near(T, T),
     GreaterThan(T),
     LessThan(T),
     AtLeast(T),
@@ -143,6 +180,8 @@ enum Condition<T> {
     Unknown,
     Increased,
     Decreased,
+    IncreasedBy(T, T),
+    DecreasedBy(T, T),
     Changed,
     Unchanged,
 }
@@ -160,6 +199,7 @@ impl<T: Scalar> Matcher for Condition<T> {
         let before = || previous.and_then(T::load);
         match *self {
             Self::Exact(expected) => value == expected,
+            Self::Near(expected, tolerance) => value.is_near(expected, tolerance),
             Self::GreaterThan(bound) => value > bound,
             Self::LessThan(bound) => value < bound,
             Self::AtLeast(bound) => value >= bound,
@@ -168,6 +208,12 @@ impl<T: Scalar> Matcher for Condition<T> {
             Self::Unknown => true,
             Self::Increased => before().is_some_and(|before| value > before),
             Self::Decreased => before().is_some_and(|before| value < before),
+            Self::IncreasedBy(by, within) => before()
+                .and_then(|before| before.plus(by))
+                .is_some_and(|expected| value.is_near(expected, within)),
+            Self::DecreasedBy(by, within) => before()
+                .and_then(|before| before.minus(by))
+                .is_some_and(|expected| value.is_near(expected, within)),
             // Compared as bytes so that an untouched NaN counts as unchanged.
             Self::Changed => previous.is_some_and(|before| before != current),
             Self::Unchanged => previous.is_some_and(|before| before == current),
@@ -280,8 +326,37 @@ fn scalar<T: Scalar>(
             ))
         })
     };
+    let tolerance = |value: &Value| {
+        let value = load(value)?;
+        if value >= T::ZERO {
+            return Ok(value);
+        }
+        // What is not a number ends up here as well.
+        Err(Error::InvalidInput(
+            "a tolerance must be a number that is not negative".into(),
+        ))
+    };
+    let step = |by: &Value, within: &Option<Value>| {
+        let by = load(by)?;
+        if by > T::ZERO {
+            let within = within.as_ref().map_or(Ok(T::ZERO), tolerance)?;
+            return Ok((by, within));
+        }
+        Err(Error::InvalidInput(
+            "the value has to increase or decrease by more than 0".into(),
+        ))
+    };
     Ok(Box::new(match comparison {
         Comparison::Exact(value) => Condition::Exact(load(value)?),
+        Comparison::Near(value, within) => Condition::Near(load(value)?, tolerance(within)?),
+        Comparison::IncreasedBy(by, within) => {
+            let (by, within) = step(by, within)?;
+            Condition::IncreasedBy(by, within)
+        }
+        Comparison::DecreasedBy(by, within) => {
+            let (by, within) = step(by, within)?;
+            Condition::DecreasedBy(by, within)
+        }
         Comparison::Matches(_) => {
             return Err(Error::InvalidInput(format!(
                 "a byte pattern cannot be compared with {data_type}"
@@ -373,6 +448,47 @@ mod tests {
     }
 
     #[test]
+    fn values_can_change_by_a_known_amount() {
+        let by = |by, within: Option<i32>| {
+            Comparison::IncreasedBy(Value::I32(by), within.map(Value::I32))
+        };
+        assert!(test_i32(by(5, None), 3, Some(-2)));
+        assert!(!test_i32(by(5, None), 4, Some(-2)));
+        assert!(test_i32(by(5, Some(1)), 4, Some(-2)));
+        assert!(!test_i32(by(5, Some(1)), 1, Some(-2)));
+        assert!(!test_i32(by(5, None), i32::MIN + 4, Some(i32::MAX)));
+        assert!(!test_i32(by(5, None), 5, None));
+        let down = Comparison::DecreasedBy(Value::I32(5), None);
+        assert!(test_i32(down.clone(), -4, Some(1)));
+        assert!(!test_i32(down.clone(), 6, Some(1)));
+        assert!(!test_i32(down, i32::MAX - 4, Some(i32::MIN)));
+    }
+
+    #[test]
+    fn a_tolerance_allows_for_rounding() {
+        let near = |value, within| Comparison::Near(Value::I32(value), Value::I32(within));
+        assert!(test_i32(near(100, 2), 98, None));
+        assert!(!test_i32(near(100, 2), 103, None));
+        assert!(test_i32(near(i32::MAX, i32::MAX), 0, None));
+        assert!(!test_i32(near(i32::MAX, 1), i32::MIN, None));
+
+        let test = |text: &str, current: f32, previous: f32| {
+            let comparison = Comparison::parse(MemoryDataType::F32, text).unwrap();
+            compile(MemoryDataType::F32, &comparison, None)
+                .unwrap()
+                .test(&current.to_ne_bytes(), Some(&previous.to_ne_bytes()))
+        };
+        assert!(test("128 +- 0.5", 127.6, 0.0));
+        assert!(!test("128 +- 0.5", 127.4, 0.0));
+        assert!(!test("128 +- 0.5", f32::NAN, 0.0));
+        assert!(test("inf +- 1", f32::INFINITY, 0.0));
+        // The result of the same calculation, not of the exact numbers.
+        assert!(test("increased by 0.1", 100.3 + 0.1, 100.3));
+        assert!(test("decreased by 5 +- 0.5", 95.2, 100.0));
+        assert!(!test("decreased by 5", 95.2, 100.0));
+    }
+
+    #[test]
     fn floating_point_special_values() {
         let test = |comparison, current: f32, previous: f32| {
             compile(MemoryDataType::F32, &comparison, None)
@@ -402,6 +518,18 @@ mod tests {
             ("-5..5", Comparison::Between(Value::I32(-5), five())),
             ("Unknown", Comparison::Unknown),
             ("unchanged", Comparison::Unchanged),
+            ("5 +- 1", Comparison::Near(five(), Value::I32(1))),
+            ("=5\u{b1}0x1", Comparison::Near(five(), Value::I32(1))),
+            ("Increased by 5", Comparison::IncreasedBy(five(), None)),
+            (
+                "increased by 5+-1",
+                Comparison::IncreasedBy(five(), Some(Value::I32(1))),
+            ),
+            ("decreased by 5", Comparison::DecreasedBy(five(), None)),
+            (
+                "decreased by 5 +- 1",
+                Comparison::DecreasedBy(five(), Some(Value::I32(1))),
+            ),
         ] {
             let parsed = Comparison::parse(MemoryDataType::I32, text).unwrap();
             assert_eq!(parsed, expected, "{text}");
@@ -409,7 +537,19 @@ mod tests {
             let again = Comparison::parse(MemoryDataType::I32, &printed).unwrap();
             assert_eq!(again, expected, "{printed}");
         }
-        for text in ["", ">", "5..", "=> 5", "1.5", "bigger"] {
+        for text in [
+            "",
+            ">",
+            "5..",
+            "=> 5",
+            "1.5",
+            "bigger",
+            "5 +-",
+            "+- 5",
+            "> 5 +- 1",
+            "increased by",
+            "increased 5",
+        ] {
             let parsed = Comparison::parse(MemoryDataType::I32, text);
             assert!(parsed.is_err(), "{text:?}");
         }
@@ -432,6 +572,26 @@ mod tests {
             (
                 MemoryDataType::I32,
                 Comparison::Between(Value::I32(2), Value::I32(1)),
+                None,
+            ),
+            (
+                MemoryDataType::I32,
+                Comparison::Near(Value::I32(2), Value::I32(-1)),
+                None,
+            ),
+            (
+                MemoryDataType::F32,
+                Comparison::Near(Value::F32(2.0), Value::F32(f32::NAN)),
+                None,
+            ),
+            (
+                MemoryDataType::I32,
+                Comparison::IncreasedBy(Value::I32(0), None),
+                None,
+            ),
+            (
+                MemoryDataType::I32,
+                Comparison::DecreasedBy(Value::I32(-5), None),
                 None,
             ),
             (MemoryDataType::I32, pattern(), None),

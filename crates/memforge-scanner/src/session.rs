@@ -177,13 +177,7 @@ impl ScanSession {
                 "`unknown` keeps everything, so it is only useful as the first scan".into(),
             ));
         }
-        let attached = memory.process().identity();
-        if self.process.compare(&attached) != IdentityMatch::Same {
-            return Err(Error::ProcessMismatch {
-                expected: self.process.clone(),
-                actual: attached,
-            });
-        }
+        self.check_process(memory)?;
         let matcher = compile(self.data_type, comparison, Some(self.width))?;
         let (candidates, mut statistics) = match &self.candidates {
             Candidates::Sparse(sparse) => {
@@ -196,6 +190,39 @@ impl ScanSession {
         self.statistics = statistics;
         self.candidates = candidates;
         Ok(())
+    }
+
+    /// Fails if the results are not from the process behind `memory`.
+    pub fn check_process(&self, memory: &dyn ProcessMemory) -> Result<()> {
+        let attached = memory.process().identity();
+        if self.process.compare(&attached) == IdentityMatch::Same {
+            return Ok(());
+        }
+        Err(Error::ProcessMismatch {
+            expected: self.process.clone(),
+            actual: attached,
+        })
+    }
+
+    /// Continues with results that were stored before.
+    pub(crate) fn from_parts(
+        process: ProcessIdentity,
+        data_type: MemoryDataType,
+        stage: u32,
+        truncated: bool,
+        results: Sparse,
+    ) -> Self {
+        Self {
+            process,
+            data_type,
+            width: results.width(),
+            // The addresses are listed, so nothing depends on it any more.
+            alignment: 1,
+            stage,
+            truncated,
+            statistics: ScanStatistics::default(),
+            candidates: Candidates::Sparse(results),
+        }
     }
 
     fn refine_dense(
@@ -251,6 +278,11 @@ impl ScanSession {
 
     pub fn data_type(&self) -> MemoryDataType {
         self.data_type
+    }
+
+    /// Size of a value in bytes.
+    pub(crate) fn width(&self) -> usize {
+        self.width
     }
 
     /// Number of scans so far.
