@@ -14,6 +14,9 @@ use crate::json;
 use crate::output::Output;
 
 pub fn run(command: Command, output: &mut Output) -> Result<()> {
+    if let Command::Tui { folder } = command {
+        return memforge_tui::run(native().into(), folder);
+    }
     let platform = native();
     let platform = platform.as_ref();
     match command {
@@ -22,6 +25,7 @@ pub fn run(command: Command, output: &mut Output) -> Result<()> {
         Command::Memory(command) => memory::run(command, platform, output),
         Command::Scan(arguments) => scan::run(arguments, platform, output),
         Command::Snapshot(command) => snapshot::run(command, platform, output),
+        Command::Tui { .. } => Ok(()), // handled above
     }
 }
 

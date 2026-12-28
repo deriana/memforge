@@ -1,0 +1,271 @@
+//! Uses the interface like a person would, drawing to memory.
+
+#[path = "../../memforge-app/tests/common/mod.rs"]
+mod common;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::app::{App, Screen};
+use crate::view;
+use common::{FakePlatform, FakeProcess};
+
+struct Session {
+    app: App,
+    platform: Arc<FakePlatform>,
+    memory: Arc<FakeProcess>,
+    folder: tempfile::TempDir,
+}
+
+impl Session {
+    fn start() -> Self {
+        Self::with_memory(
+            FakeProcess::new()
+                .map(0x1000, vec![0; 0x1000])
+                .map(0x5000, vec![0xAB; 0x1000]),
+        )
+    }
+
+    fn with_memory(memory: FakeProcess) -> Self {
+        let platform = Arc::new(FakePlatform::default());
+        let memory = Arc::new(memory);
+        platform.start(7, 1, Some(memory.clone()));
+        platform.start(12, 1, None);
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = App::new(platform.clone(), folder.path().into(), true);
+        app.refresh_processes();
+        app.wait();
+        Self {
+            app,
+            platform,
+            memory,
+            folder,
+        }
+    }
+
+    fn press(&mut self, key: KeyCode) {
+        self.app.key(KeyEvent::new(key, KeyModifiers::NONE));
+    }
+
+    /// Presses a key for each character and waits for what they started.
+    fn enter(&mut self, keys: &str) {
+        for key in keys.chars() {
+            self.press(match key {
+                '\n' => KeyCode::Enter,
+                key => KeyCode::Char(key),
+            });
+            self.app.wait();
+        }
+    }
+
+    fn screen_sized(&mut self, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| view::draw(frame, &mut self.app))
+            .unwrap();
+        terminal.backend().to_string()
+    }
+
+    fn screen(&mut self) -> String {
+        self.screen_sized(120, 30)
+    }
+
+    /// Checks that the screen contains all of `texts`.
+    fn shows(&mut self, texts: &[&str]) {
+        let screen = self.screen();
+        for text in texts {
+            assert!(screen.contains(text), "{text:?} is missing:\n{screen}");
+        }
+    }
+}
+
+#[test]
+fn processes_are_filtered_and_attached() {
+    let mut session = Session::start();
+    session.shows(&[
+        "2 processes by pid",
+        "/bin/app",
+        "not tried",
+        "no process attached",
+    ]);
+    session.enter("/12\n");
+    session.shows(&["1 processes", "filter: 12"]);
+    session.enter("\n");
+    session.shows(&["Error: permission denied", "denied"]);
+
+    session.enter("/");
+    session.press(KeyCode::Esc);
+    session.enter("\n");
+    assert_eq!(session.app.screen, Screen::Memory);
+    session.shows(&["attached to fake (pid 7)", "2 regions", "0x000000005000"]);
+}
+
+#[test]
+fn memory_is_shown_as_bytes() {
+    let mut session = Session::start();
+    session.enter("\n");
+    session.press(KeyCode::Down);
+    session.enter("\n");
+    session.shows(&["Bytes at 0x000000005000", "ab ab ab"]);
+    let screen = session.screen_sized(80, 24);
+    assert!(screen.contains(&".".repeat(16)), "{screen}");
+    session.press(KeyCode::PageUp);
+    session.app.wait();
+    session.shows(&["Bytes at 0x000000004f00", "?? ?? ??"]);
+    session.press(KeyCode::Esc);
+    session.enter("x");
+    session.shows(&["0 regions, only executable"]);
+}
+
+#[test]
+fn a_value_is_found_over_several_scans() {
+    let mut session = Session::start();
+    session.enter("3s");
+    session.shows(&["Error: no process is attached"]);
+    session.enter("1\n");
+    session.memory.write(0x1010, &100i32.to_ne_bytes());
+    session.memory.write(0x1100, &100i32.to_ne_bytes());
+    session.enter("3e100\n");
+    session.shows(&[
+        "scan 1: 2 found",
+        "0x000000001010",
+        "0x000000001100",
+        "Next scan",
+    ]);
+
+    session.memory.write(0x1100, &90i32.to_ne_bytes());
+    session.app.scanner.condition.clear();
+    session.enter("edecreased\n");
+    session.shows(&["scan 2: 1 found", "90"]);
+    // A mistake must not lose the results.
+    session.app.scanner.condition.clear();
+    session.enter("ebigger\n");
+    session.shows(&["Error: invalid input", "scan 2: 1 found"]);
+    session.enter("t");
+    session.shows(&["the type is fixed"]);
+    session.enter("nt");
+    session.shows(&["First scan", "Type:      u32"]);
+}
+
+#[test]
+fn a_scan_can_be_cancelled_while_the_interface_responds() {
+    // Takes seconds, or at least half a second with 64 processors.
+    let memory = (1..=1600).fold(FakeProcess::new(), |memory, index| {
+        memory.map(index * 0x1000, vec![0; 16])
+    });
+    let mut session = Session::with_memory(memory);
+    session.enter("\n");
+    session.memory.slow_down(Duration::from_millis(20));
+    session.enter("3");
+    session.press(KeyCode::Char('s'));
+    let pressed = Instant::now();
+    session.press(KeyCode::Char('5'));
+    session.press(KeyCode::Char('3'));
+    session.press(KeyCode::Char('s'));
+    let screen = session.screen();
+    // Far less than the scan takes, even on a busy machine.
+    assert!(pressed.elapsed() < Duration::from_secs(1));
+    assert!(screen.contains("scanning"), "{screen}");
+    session.press(KeyCode::Esc);
+    session.app.wait();
+    session.shows(&["Error: cancelled", "no scan yet"]);
+}
+
+#[test]
+fn snapshots_are_created_verified_and_compared() {
+    let mut session = Session::start();
+    session.enter("4c");
+    session.shows(&["Error: no process is attached"]);
+    session.enter("1\n4c");
+    session.shows(&["Create a snapshot", "8.0 KiB", "passwords"]);
+    session.enter("n");
+    session.shows(&["no snapshot was created", "0 snapshots"]);
+    session.enter("cy");
+    session.shows(&["1 snapshots", "not verified", "saved 8.0 KiB"]);
+    session.enter("\n");
+    session.shows(&["intact, SHA-256"]);
+
+    let files = || std::fs::read_dir(session.folder.path()).unwrap();
+    let first = files().next().unwrap().unwrap().path();
+    std::fs::rename(&first, session.folder.path().join("first.mfsnap")).unwrap();
+    session.memory.write(0x1000, &[1, 2, 3]);
+    session.enter("cy");
+    let position = |app: &App, first: bool| {
+        let is_first = |path: &std::path::Path| path.ends_with("first.mfsnap");
+        let mut files = app.snapshots.files.iter();
+        files
+            .position(|file| is_first(&file.path) == first)
+            .unwrap()
+    };
+    session.app.snapshots.selection.index = position(&session.app, true);
+    session.enter("b");
+    session.shows(&["base: first.mfsnap"]);
+    session.app.snapshots.selection.index = position(&session.app, false);
+    session.enter("d");
+    session.shows(&["3 changed", "1 changes", "000000", "010203", "the same run"]);
+
+    std::fs::write(session.folder.path().join("bad.mfsnap"), "text").unwrap();
+    session.press(KeyCode::Esc);
+    session.enter("r");
+    session.shows(&["bad.mfsnap", "unusable"]);
+}
+
+#[test]
+fn an_exit_is_noticed() {
+    let mut session = Session::start();
+    session.enter("\n");
+    // Longer than one interval, in which nothing happens.
+    std::thread::sleep(Duration::from_millis(1300));
+    session.app.receive();
+    session.shows(&["attached to fake (pid 7)"]);
+    assert!(!session.app.target.as_ref().unwrap().exited);
+
+    session.platform.stop(7);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !session.app.target.as_ref().unwrap().exited {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+        session.app.receive();
+    }
+    session.shows(&["(exited)", "the attached process has exited"]);
+}
+
+#[test]
+fn names_cannot_control_the_terminal() {
+    let mut session = Session::start();
+    session.platform.rename(7, "a\u{1b}[2J");
+    session.enter("r");
+    let screen = session.screen();
+    assert!(!screen.contains('\u{1b}'));
+    assert!(screen.contains("a\u{fffd}[2J"));
+}
+
+#[test]
+fn every_screen_fits_every_size() {
+    let mut session = Session::start();
+    session.enter("\n");
+    for (width, height) in [(1, 1), (20, 5), (40, 10), (80, 24), (300, 100)] {
+        for screen in "123456?".chars() {
+            session.enter(&screen.to_string());
+            session.screen_sized(width, height);
+        }
+        session.press(KeyCode::Esc);
+        session.enter("4c");
+        session.screen_sized(width, height);
+        session.enter("n");
+    }
+    session.enter("5");
+    session.shows(&[
+        "Capabilities on fake",
+        "memory writing",
+        "MemForge is read-only",
+    ]);
+    session.enter("6 ");
+    session.shows(&["Scan only writable memory", "off"]);
+    session.enter("q");
+    assert!(session.app.quit);
+}

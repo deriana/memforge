@@ -1,0 +1,897 @@
+//! State of the interface and its reaction to keys.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use memforge_app::{
+    SnapshotFile, WatchEvent, Watcher, default_snapshot_name, format_size, list_snapshots,
+    read_bytes, save_snapshot, selected_bytes,
+};
+use memforge_core::{
+    CancellationToken, Error, IdentityMatch, MemoryAddress, MemoryRegion, Platform,
+    PlatformCapabilities, ProcessFilter, ProcessId, ProcessInfo, ProcessMemory, RegionFilter,
+    Result,
+};
+use memforge_scanner::{
+    Comparison, MemoryDataType, ScanOptions, ScanQuery, ScanResult, ScanSession,
+};
+use memforge_snapshot::{
+    CaptureOptions, CompareOptions, SnapshotComparison, compare, open_snapshot,
+};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::list::Selection;
+use crate::task::{Message, Task};
+
+/// Results that are listed. All of them are kept for the next scan.
+const SHOWN_RESULTS: usize = 1000;
+
+/// Bytes in the memory view, and how far a page scrolls.
+const HEX_BYTES: usize = 1024;
+const HEX_PAGE: u64 = 256;
+
+const WATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Processes,
+    Memory,
+    Scanner,
+    Snapshots,
+    Capabilities,
+    Settings,
+}
+
+impl Screen {
+    pub const ALL: [Self; 6] = [
+        Self::Processes,
+        Self::Memory,
+        Self::Scanner,
+        Self::Snapshots,
+        Self::Capabilities,
+        Self::Settings,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Processes => "Processes",
+            Self::Memory => "Memory",
+            Self::Scanner => "Scanner",
+            Self::Snapshots => "Snapshots",
+            Self::Capabilities => "Capabilities",
+            Self::Settings => "Settings",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The text that is being typed into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    ProcessFilter,
+    RegionFilter,
+    Condition,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    #[default]
+    Pid,
+    Name,
+    Owner,
+}
+
+impl Sort {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pid => "pid",
+            Self::Name => "name",
+            Self::Owner => "owner",
+        }
+    }
+}
+
+pub struct Status {
+    pub text: String,
+    pub is_error: bool,
+}
+
+#[derive(Default)]
+pub struct Processes {
+    all: Vec<ProcessInfo>,
+    /// The ones that match the filter, in order.
+    pub shown: Vec<ProcessInfo>,
+    pub filter: String,
+    pub sort: Sort,
+    pub selection: Selection,
+    /// Whether access was allowed, for the processes where it was tried.
+    pub access: HashMap<ProcessId, bool>,
+}
+
+impl Processes {
+    fn update(&mut self) {
+        let filter = ProcessFilter {
+            text: Some(self.filter.clone()).filter(|text| !text.is_empty()),
+            owner: None,
+        };
+        self.shown = self.all.clone();
+        self.shown.retain(|process| filter.matches(process));
+        match self.sort {
+            Sort::Pid => self.shown.sort_by_key(|process| process.pid),
+            Sort::Name => self
+                .shown
+                .sort_by_cached_key(|process| (process.name.to_lowercase(), process.pid)),
+            Sort::Owner => self
+                .shown
+                .sort_by_cached_key(|process| (process.owner.clone(), process.pid)),
+        }
+    }
+}
+
+/// The attached process.
+pub struct Target {
+    pub memory: Arc<dyn ProcessMemory>,
+    pub exited: bool,
+    watch: CancellationToken,
+}
+
+impl Drop for Target {
+    fn drop(&mut self) {
+        self.watch.cancel();
+    }
+}
+
+/// Bytes of the attached process, starting at `address`.
+pub struct HexView {
+    pub address: MemoryAddress,
+    pub bytes: Vec<Option<u8>>,
+}
+
+#[derive(Default)]
+pub struct Memory {
+    all: Vec<MemoryRegion>,
+    pub shown: Vec<MemoryRegion>,
+    pub text: String,
+    pub filter: RegionFilter,
+    pub selection: Selection,
+    pub hex: Option<HexView>,
+}
+
+impl Memory {
+    fn update(&mut self) {
+        self.filter.name = Some(self.text.clone()).filter(|text| !text.is_empty());
+        self.shown = self.all.clone();
+        self.shown.retain(|region| self.filter.matches(region));
+    }
+}
+
+pub struct Scanner {
+    pub data_type: MemoryDataType,
+    pub condition: String,
+    pub session: Option<Box<ScanSession>>,
+    pub results: Vec<ScanResult>,
+    pub selection: Selection,
+}
+
+#[derive(Default)]
+pub struct Snapshots {
+    pub files: Vec<SnapshotFile>,
+    pub selection: Selection,
+    /// Whether the contents are intact, for the files that were verified.
+    pub intact: HashMap<PathBuf, bool>,
+    /// The snapshot that others are compared with.
+    pub base: Option<PathBuf>,
+    pub comparison: Option<Box<SnapshotComparison>>,
+    pub changes: Selection,
+}
+
+pub struct Settings {
+    pub writable_only: bool,
+    pub compress: bool,
+    pub watch: bool,
+    pub color: bool,
+    pub selection: Selection,
+}
+
+impl Settings {
+    pub fn entries(&self) -> [(&'static str, bool); 4] {
+        [
+            ("Scan only writable memory", self.writable_only),
+            ("Compress snapshots", self.compress),
+            ("Watch the attached process", self.watch),
+            ("Use colors", self.color),
+        ]
+    }
+
+    fn toggle(&mut self) {
+        let setting = match self.selection.index {
+            0 => &mut self.writable_only,
+            1 => &mut self.compress,
+            2 => &mut self.watch,
+            _ => &mut self.color,
+        };
+        *setting = !*setting;
+    }
+}
+
+/// A snapshot that waits for the user to agree.
+pub struct PendingSnapshot {
+    regions: Vec<MemoryRegion>,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+pub struct App {
+    platform: Arc<dyn Platform>,
+    sender: Sender<Message>,
+    receiver: Receiver<Message>,
+    pub quit: bool,
+    pub screen: Screen,
+    pub field: Option<Field>,
+    pub help: bool,
+    pub pending: Option<PendingSnapshot>,
+    pub status: Option<Status>,
+    pub task: Option<Task>,
+    pub target: Option<Target>,
+    /// Number of the attached process, to recognise late news of another one.
+    target_number: u64,
+    pub folder: PathBuf,
+    pub capabilities: PlatformCapabilities,
+    pub processes: Processes,
+    pub memory: Memory,
+    pub scanner: Scanner,
+    pub snapshots: Snapshots,
+    pub settings: Settings,
+}
+
+impl App {
+    pub fn new(platform: Arc<dyn Platform>, folder: PathBuf, color: bool) -> Self {
+        let (sender, receiver) = channel();
+        Self {
+            capabilities: platform.capabilities(),
+            platform,
+            sender,
+            receiver,
+            quit: false,
+            screen: Screen::Processes,
+            field: None,
+            help: false,
+            pending: None,
+            status: None,
+            task: None,
+            target: None,
+            target_number: 0,
+            folder,
+            processes: Processes::default(),
+            memory: Memory::default(),
+            scanner: Scanner {
+                data_type: MemoryDataType::I32,
+                condition: String::new(),
+                session: None,
+                results: Vec::new(),
+                selection: Selection::default(),
+            },
+            snapshots: Snapshots::default(),
+            settings: Settings {
+                writable_only: true,
+                compress: true,
+                watch: true,
+                color,
+                selection: Selection::default(),
+            },
+        }
+    }
+
+    // Tasks
+
+    /// Takes over what the threads have to say.
+    pub fn receive(&mut self) {
+        while let Ok(message) = self.receiver.try_recv() {
+            self.apply(message);
+        }
+    }
+
+    /// Waits for the running task to end.
+    #[cfg(test)]
+    pub fn wait(&mut self) {
+        while self.task.is_some() {
+            let message = self.receiver.recv_timeout(Duration::from_secs(20)).unwrap();
+            self.apply(message);
+        }
+    }
+
+    fn apply(&mut self, message: Message) {
+        match message {
+            Message::Progress(progress) => {
+                if let Some(task) = &mut self.task {
+                    task.progress = Some(progress);
+                }
+            }
+            Message::Done(apply) => {
+                self.task = None;
+                match apply {
+                    Ok(apply) => apply(self),
+                    // The panic hook has already restored the terminal, so
+                    // going on would leave it unusable.
+                    Err(panic) => std::panic::resume_unwind(panic),
+                }
+            }
+            Message::Target(number, apply) if number == self.target_number => apply(self),
+            Message::Target(..) => {}
+        }
+    }
+
+    pub fn stop_task(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.stop();
+        }
+    }
+
+    /// Whether another task has to wait. Tells the user so.
+    fn is_busy(&mut self) -> bool {
+        let Some(task) = &self.task else {
+            return false;
+        };
+        let text = format!("still {}; press Esc to cancel", task.label);
+        self.error(text);
+        true
+    }
+
+    fn start<T: Send + 'static>(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce(&mut memforge_core::Control) -> T + Send + 'static,
+        done: impl FnOnce(&mut App, T) + Send + 'static,
+    ) {
+        if !self.is_busy() {
+            self.status = None;
+            self.task = Some(Task::start(label, self.sender.clone(), work, done));
+        }
+    }
+
+    fn inform(&mut self, text: impl Into<String>) {
+        self.status = Some(Status {
+            text: text.into(),
+            is_error: false,
+        });
+    }
+
+    fn error(&mut self, text: impl ToString) {
+        self.status = Some(Status {
+            text: text.to_string(),
+            is_error: true,
+        });
+    }
+
+    /// Returns the value, or shows the error.
+    fn check<T>(&mut self, result: Result<T>) -> Option<T> {
+        result.map_err(|error| self.error(error)).ok()
+    }
+
+    /// The memory of the attached process. Tells the user if there is none.
+    fn attached(&mut self) -> Option<Arc<dyn ProcessMemory>> {
+        let memory = self.target.as_ref().map(|target| target.memory.clone());
+        if memory.is_none() {
+            self.error("no process is attached; choose one on the first screen");
+        }
+        memory
+    }
+
+    // Keys
+
+    pub fn key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('c') {
+            self.quit = true;
+        } else if self.pending.is_some() {
+            self.answer(key.code);
+        } else if let Some(field) = self.field {
+            self.type_into(field, key.code);
+        } else if self.help {
+            self.help = false;
+        } else if !control {
+            self.command(key.code);
+        }
+    }
+
+    fn command(&mut self, key: KeyCode) {
+        let step =
+            |screen: Screen, step: usize| Screen::ALL[(screen.index() + step) % Screen::ALL.len()];
+        match key {
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('?') => self.help = true,
+            KeyCode::Char(digit @ '1'..='6') => {
+                self.open(Screen::ALL[digit as usize - '1' as usize]);
+            }
+            KeyCode::Tab => self.open(step(self.screen, 1)),
+            KeyCode::BackTab => self.open(step(self.screen, Screen::ALL.len() - 1)),
+            KeyCode::Esc => self.back(),
+            _ => match self.screen {
+                Screen::Processes => self.processes_key(key),
+                Screen::Memory => self.memory_key(key),
+                Screen::Scanner => self.scanner_key(key),
+                Screen::Snapshots => self.snapshots_key(key),
+                Screen::Capabilities => {}
+                Screen::Settings => self.settings_key(key),
+            },
+        }
+    }
+
+    fn open(&mut self, screen: Screen) {
+        self.screen = screen;
+        // Files can come and go, and listing them is quick.
+        if screen == Screen::Snapshots && self.task.is_none() {
+            self.refresh_snapshots();
+        }
+    }
+
+    /// Cancels the task, or closes what covers the screen.
+    fn back(&mut self) {
+        if let Some(task) = &self.task {
+            task.token.cancel();
+        } else if self.screen == Screen::Memory && self.memory.hex.is_some() {
+            self.memory.hex = None;
+        } else if self.screen == Screen::Snapshots && self.snapshots.comparison.is_some() {
+            self.snapshots.comparison = None;
+        } else {
+            self.status = None;
+        }
+    }
+
+    fn type_into(&mut self, field: Field, key: KeyCode) {
+        let text = match field {
+            Field::ProcessFilter => &mut self.processes.filter,
+            Field::RegionFilter => &mut self.memory.text,
+            Field::Condition => &mut self.scanner.condition,
+        };
+        match key {
+            KeyCode::Char(character) => text.push(character),
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Enter => {
+                self.field = None;
+                if field == Field::Condition {
+                    self.scan();
+                }
+            }
+            KeyCode::Esc => {
+                if field != Field::Condition {
+                    text.clear();
+                }
+                self.field = None;
+            }
+            _ => return,
+        }
+        match field {
+            Field::ProcessFilter => self.processes.update(),
+            Field::RegionFilter => self.memory.update(),
+            Field::Condition => {}
+        }
+    }
+
+    // Processes
+
+    pub fn refresh_processes(&mut self) {
+        let platform = self.platform.clone();
+        self.start(
+            "listing processes",
+            move |_| platform.processes(),
+            |app, result| {
+                if let Some(processes) = app.check(result) {
+                    app.processes.all = processes;
+                    app.processes.access.clear();
+                    app.processes.update();
+                }
+            },
+        );
+    }
+
+    fn processes_key(&mut self, key: KeyCode) {
+        let processes = &mut self.processes;
+        if processes.selection.key(key, processes.shown.len()) {
+            return;
+        }
+        match key {
+            KeyCode::Char('/') => self.field = Some(Field::ProcessFilter),
+            KeyCode::Char('r') => self.refresh_processes(),
+            KeyCode::Char('s') => {
+                processes.sort = match processes.sort {
+                    Sort::Pid => Sort::Name,
+                    Sort::Name => Sort::Owner,
+                    Sort::Owner => Sort::Pid,
+                };
+                processes.update();
+            }
+            KeyCode::Enter => {
+                let selected = processes.shown.get(processes.selection.index);
+                if let Some(pid) = selected.map(|process| process.pid) {
+                    self.attach(pid);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn attach(&mut self, pid: ProcessId) {
+        let platform = self.platform.clone();
+        let work = move |_: &mut memforge_core::Control| {
+            let memory: Arc<dyn ProcessMemory> = platform.attach(pid)?.into();
+            let regions = memory.regions()?;
+            Ok((memory, regions))
+        };
+        self.start("attaching", work, move |app, result: Result<_>| {
+            app.processes.access.insert(pid, result.is_ok());
+            let Some((memory, regions)) = app.check(result) else {
+                return;
+            };
+            let name = memory.process().identity().to_string();
+            app.target_number += 1;
+            app.target = Some(Target {
+                memory,
+                exited: false,
+                watch: CancellationToken::new(),
+            });
+            app.memory.all = regions;
+            app.memory.hex = None;
+            app.memory.selection = Selection::default();
+            app.memory.update();
+            // Results of another process mean nothing here.
+            app.scanner.session = None;
+            app.scanner.results.clear();
+            app.watch_target(pid);
+            app.screen = Screen::Memory;
+            app.inform(format!("attached to {name}"));
+        });
+    }
+
+    /// Reports an exit or a new memory layout until another process is
+    /// attached.
+    fn watch_target(&mut self, pid: ProcessId) {
+        let Some(target) = self.target.as_ref().filter(|_| self.settings.watch) else {
+            return;
+        };
+        let identity = target.memory.process().identity();
+        let (token, number) = (target.watch.clone(), self.target_number);
+        let (platform, sender) = (self.platform.clone(), self.sender.clone());
+        std::thread::spawn(move || {
+            let exited = |app: &mut App| {
+                if let Some(target) = &mut app.target {
+                    target.exited = true;
+                    app.error("the attached process has exited");
+                }
+            };
+            let send = |apply| sender.send(Message::Target(number, apply)).is_ok();
+            let watcher = Watcher::new(platform.as_ref(), pid);
+            let Ok(mut watcher) = watcher else {
+                send(Box::new(exited));
+                return;
+            };
+            // The pid may already belong to another process.
+            let current = watcher.process().identity();
+            if identity.compare(&current) == IdentityMatch::Different {
+                send(Box::new(exited));
+                return;
+            }
+            while watcher.is_running() {
+                std::thread::sleep(WATCH_INTERVAL);
+                if token.is_cancelled() {
+                    return;
+                }
+                // A failure may be temporary, so try again later.
+                for event in watcher.poll(platform.as_ref()).unwrap_or_default() {
+                    let sent = match event {
+                        WatchEvent::Exited => send(Box::new(exited)),
+                        WatchEvent::RegionsChanged(_) => watcher
+                            .regions()
+                            .map(<[MemoryRegion]>::to_vec)
+                            .is_none_or(|regions| {
+                                send(Box::new(move |app: &mut App| {
+                                    app.memory.all = regions;
+                                    app.memory.update();
+                                }))
+                            }),
+                        WatchEvent::Restarted(_) | WatchEvent::MetadataChanged { .. } => true,
+                    };
+                    if !sent {
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    // Memory
+
+    fn memory_key(&mut self, key: KeyCode) {
+        if let Some(hex) = &self.memory.hex {
+            let address = hex.address.get();
+            let next = match key {
+                KeyCode::Up => address.saturating_sub(16),
+                KeyCode::Down => address.saturating_add(16),
+                KeyCode::PageUp => address.saturating_sub(HEX_PAGE),
+                KeyCode::PageDown => address.saturating_add(HEX_PAGE),
+                _ => return,
+            };
+            // Holding a key down is faster than reading, which is fine.
+            if self.task.is_none() {
+                self.show_bytes(MemoryAddress::new(next));
+            }
+            return;
+        }
+        let memory = &mut self.memory;
+        if memory.selection.key(key, memory.shown.len()) {
+            return;
+        }
+        let toggle = |setting: &mut bool| *setting = !*setting;
+        match key {
+            KeyCode::Char('/') => self.field = Some(Field::RegionFilter),
+            KeyCode::Char('r') => toggle(&mut memory.filter.readable),
+            KeyCode::Char('w') => toggle(&mut memory.filter.writable),
+            KeyCode::Char('x') => toggle(&mut memory.filter.executable),
+            KeyCode::Char('p') => toggle(&mut memory.filter.private),
+            KeyCode::Char('m') => toggle(&mut memory.filter.module),
+            KeyCode::Enter => {
+                let selected = memory.shown.get(memory.selection.index);
+                if let Some(start) = selected.map(|region| region.range.start()) {
+                    self.show_bytes(start);
+                }
+            }
+            _ => {}
+        }
+        self.memory.update();
+    }
+
+    fn show_bytes(&mut self, address: MemoryAddress) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        self.start(
+            "reading memory",
+            move |_| read_bytes(memory.as_ref(), address, HEX_BYTES),
+            move |app, result| {
+                if let Some(bytes) = app.check(result) {
+                    app.memory.hex = Some(HexView { address, bytes });
+                    app.screen = Screen::Memory;
+                }
+            },
+        );
+    }
+
+    // Scanner
+
+    fn scanner_key(&mut self, key: KeyCode) {
+        let scanner = &mut self.scanner;
+        if scanner.selection.key(key, scanner.results.len()) {
+            return;
+        }
+        match key {
+            KeyCode::Char('e' | '/') => self.field = Some(Field::Condition),
+            KeyCode::Char('s') => self.scan(),
+            KeyCode::Char('t') if scanner.session.is_some() => {
+                self.error("the type is fixed until a new scan is begun with n");
+            }
+            KeyCode::Char('t') => {
+                let types = MemoryDataType::ALL;
+                let current = types.iter().position(|entry| *entry == scanner.data_type);
+                scanner.data_type = types[current.map_or(0, |index| (index + 1) % types.len())];
+            }
+            KeyCode::Char('n') => {
+                if !self.is_busy() {
+                    self.scanner.session = None;
+                    self.scanner.results.clear();
+                    self.inform("ready for a new scan");
+                }
+            }
+            KeyCode::Enter => {
+                let selected = scanner.results.get(scanner.selection.index);
+                if let Some(address) = selected.map(|result| result.address) {
+                    self.show_bytes(address);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Runs the first scan, or the next one if there are results.
+    fn scan(&mut self) {
+        let text = match self.scanner.condition.trim() {
+            "" => "unknown",
+            text => text,
+        };
+        let parsed = Comparison::parse(self.scanner.data_type, text);
+        let Some(comparison) = self.check(parsed) else {
+            return;
+        };
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        if self.is_busy() {
+            return;
+        }
+        let query = ScanQuery::new(self.scanner.data_type, comparison);
+        let filter = RegionFilter {
+            writable: self.settings.writable_only,
+            ..RegionFilter::default()
+        };
+        // A failed scan must not lose the results of the one before.
+        let previous = self.scanner.session.take();
+        let work = move |control: &mut memforge_core::Control| {
+            let memory = memory.as_ref();
+            let (session, result) = match previous {
+                Some(mut session) => {
+                    let result = session.next(memory, &query.comparison, control);
+                    (Some(session), result)
+                }
+                None => {
+                    let started = memforge_app::regions(memory, &filter).and_then(|regions| {
+                        let options = ScanOptions::default();
+                        ScanSession::start(memory, &regions, &query, &options, control)
+                    });
+                    match started {
+                        Ok(session) => (Some(Box::new(session)), Ok(())),
+                        Err(error) => (None, Err(error)),
+                    }
+                }
+            };
+            let shown: Vec<ScanResult> = session
+                .iter()
+                .flat_map(|session| session.results().take(SHOWN_RESULTS))
+                .collect();
+            (session, shown, result)
+        };
+        self.start("scanning", work, |app, (session, shown, result)| {
+            app.scanner.session = session;
+            app.scanner.results = shown;
+            app.scanner.selection = Selection::default();
+            app.check(result);
+        });
+    }
+
+    // Snapshots
+
+    fn refresh_snapshots(&mut self) {
+        let folder = self.folder.clone();
+        self.start(
+            "listing snapshots",
+            move |_| list_snapshots(&folder),
+            |app, result| {
+                if let Some(files) = app.check(result) {
+                    app.snapshots.files = files;
+                }
+            },
+        );
+    }
+
+    fn snapshots_key(&mut self, key: KeyCode) {
+        let snapshots = &mut self.snapshots;
+        if let Some(comparison) = &snapshots.comparison {
+            snapshots.changes.key(key, comparison.changes.len());
+            return;
+        }
+        if snapshots.selection.key(key, snapshots.files.len()) {
+            return;
+        }
+        let selected = snapshots
+            .files
+            .get(snapshots.selection.index)
+            .map(|file| file.path.clone());
+        match (key, selected) {
+            (KeyCode::Char('r'), _) => self.refresh_snapshots(),
+            (KeyCode::Char('c'), _) => self.propose_snapshot(),
+            (KeyCode::Char('b'), Some(path)) => snapshots.base = Some(path),
+            (KeyCode::Char('d'), Some(path)) => self.compare_with(path),
+            (KeyCode::Enter, Some(path)) => self.verify(path),
+            _ => {}
+        }
+    }
+
+    fn propose_snapshot(&mut self) {
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let regions = self.memory.shown.clone();
+        let size = selected_bytes(&regions);
+        if size == 0 {
+            self.error("none of the regions on the memory screen is readable");
+            return;
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let name = default_snapshot_name(
+            memory.process().pid,
+            now.map_or(0, |elapsed| elapsed.as_secs()),
+        );
+        self.pending = Some(PendingSnapshot {
+            regions,
+            path: self.folder.join(name),
+            size,
+        });
+    }
+
+    /// Creates the proposed snapshot only after a clear yes.
+    fn answer(&mut self, key: KeyCode) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        if !matches!(key, KeyCode::Char('y' | 'Y')) {
+            self.inform("no snapshot was created");
+            return;
+        }
+        let Some(memory) = self.attached() else {
+            return;
+        };
+        let options = CaptureOptions {
+            compress: self.settings.compress,
+            ..CaptureOptions::default()
+        };
+        let PendingSnapshot { regions, path, .. } = pending;
+        let work = move |control: &mut memforge_core::Control| {
+            save_snapshot(memory.as_ref(), &regions, &options, &path, false, control)
+        };
+        self.start("capturing", work, |app, result| {
+            if let Some(summary) = app.check(result) {
+                app.refresh_snapshots();
+                let size = format_size(summary.info.captured_bytes);
+                app.inform(format!("saved {size} of memory"));
+            }
+        });
+    }
+
+    fn verify(&mut self, path: PathBuf) {
+        let file = path.clone();
+        self.start(
+            "verifying",
+            move |control| open_snapshot(&file)?.verify(control),
+            move |app, result| {
+                if let Ok(_) | Err(Error::InvalidFile(_)) = &result {
+                    app.snapshots.intact.insert(path, result.is_ok());
+                }
+                if let Some(info) = app.check(result) {
+                    app.inform(format!("intact, SHA-256 {}", info.integrity_hash));
+                }
+            },
+        );
+    }
+
+    fn compare_with(&mut self, new: PathBuf) {
+        let Some(base) = self.snapshots.base.clone() else {
+            self.error("press b on the older snapshot first");
+            return;
+        };
+        self.start(
+            "comparing",
+            move |control| {
+                compare(
+                    open_snapshot(&base)?,
+                    open_snapshot(&new)?,
+                    &CompareOptions::default(),
+                    control,
+                )
+            },
+            |app, result| {
+                if let Some(comparison) = app.check(result) {
+                    app.snapshots.comparison = Some(Box::new(comparison));
+                    app.snapshots.changes = Selection::default();
+                }
+            },
+        );
+    }
+
+    // Settings
+
+    fn settings_key(&mut self, key: KeyCode) {
+        let count = self.settings.entries().len();
+        if self.settings.selection.key(key, count) {
+            return;
+        }
+        if matches!(key, KeyCode::Enter | KeyCode::Char(' ')) {
+            self.settings.toggle();
+        }
+    }
+}

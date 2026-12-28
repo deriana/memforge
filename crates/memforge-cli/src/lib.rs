@@ -17,21 +17,24 @@ use clap::Parser;
 use memforge_core::Error;
 use tracing::Level;
 
-use args::Arguments;
+use args::{Arguments, Command};
 use output::Output;
 
 /// Runs the program with the arguments it was started with.
 pub fn main() -> ExitCode {
     let arguments = Arguments::parse();
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_max_level(match arguments.verbose {
-            0 => Level::WARN,
-            1 => Level::INFO,
-            2 => Level::DEBUG,
-            _ => Level::TRACE,
-        })
-        .init();
+    // Diagnostics would end up in the middle of the terminal interface.
+    if !matches!(arguments.command, Command::Tui { .. }) {
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_max_level(match arguments.verbose {
+                0 => Level::WARN,
+                1 => Level::INFO,
+                2 => Level::DEBUG,
+                _ => Level::TRACE,
+            })
+            .init();
+    }
     let mut output = Output::new(arguments.json);
     let result = interrupt::install()
         .and_then(|()| commands::run(arguments.command, &mut output))

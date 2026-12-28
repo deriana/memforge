@@ -244,5 +244,6 @@ fn errors_have_their_own_exit_codes() {
         Some(2)
     );
     assert_eq!(run_with(&[], "").status.code(), Some(2));
+    assert_eq!(failure(&["tui"]).0, 2, "there is no terminal");
     assert!(run_with(&["--version"], "").status.success());
 }

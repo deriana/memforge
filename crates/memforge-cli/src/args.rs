@@ -40,6 +40,17 @@ pub enum Command {
     /// Save memory to a file and compare such files
     #[command(subcommand)]
     Snapshot(SnapshotCommand),
+    /// Open the terminal interface
+    Tui {
+        /// Folder for snapshots [default: the current one]
+        #[arg(
+            long,
+            value_name = "FOLDER",
+            default_value = ".",
+            hide_default_value = true
+        )]
+        folder: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
